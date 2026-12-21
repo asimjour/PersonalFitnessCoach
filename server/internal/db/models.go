@@ -5,12 +5,317 @@
 package db
 
 import (
+	"database/sql/driver"
+	"fmt"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type ActorKind string
+
+const (
+	ActorKindHuman ActorKind = "human"
+	ActorKindAgent ActorKind = "agent"
+)
+
+func (e *ActorKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ActorKind(s)
+	case string:
+		*e = ActorKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ActorKind: %T", src)
+	}
+	return nil
+}
+
+type NullActorKind struct {
+	ActorKind ActorKind
+	Valid     bool // Valid is true if ActorKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullActorKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.ActorKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ActorKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullActorKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ActorKind), nil
+}
+
+type ActorRole string
+
+const (
+	ActorRoleClient ActorRole = "client"
+	ActorRoleCoach  ActorRole = "coach"
+	ActorRoleAdmin  ActorRole = "admin"
+	ActorRoleNone   ActorRole = "none"
+)
+
+func (e *ActorRole) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ActorRole(s)
+	case string:
+		*e = ActorRole(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ActorRole: %T", src)
+	}
+	return nil
+}
+
+type NullActorRole struct {
+	ActorRole ActorRole
+	Valid     bool // Valid is true if ActorRole is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullActorRole) Scan(value interface{}) error {
+	if value == nil {
+		ns.ActorRole, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ActorRole.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullActorRole) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ActorRole), nil
+}
+
+type LinkSource string
+
+const (
+	LinkSourcePicked   LinkSource = "picked"
+	LinkSourceAssigned LinkSource = "assigned"
+	LinkSourceInvited  LinkSource = "invited"
+	LinkSourceAdmin    LinkSource = "admin"
+)
+
+func (e *LinkSource) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = LinkSource(s)
+	case string:
+		*e = LinkSource(s)
+	default:
+		return fmt.Errorf("unsupported scan type for LinkSource: %T", src)
+	}
+	return nil
+}
+
+type NullLinkSource struct {
+	LinkSource LinkSource
+	Valid      bool // Valid is true if LinkSource is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullLinkSource) Scan(value interface{}) error {
+	if value == nil {
+		ns.LinkSource, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.LinkSource.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullLinkSource) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.LinkSource), nil
+}
+
+type LinkStatus string
+
+const (
+	LinkStatusActive LinkStatus = "active"
+	LinkStatusEnded  LinkStatus = "ended"
+)
+
+func (e *LinkStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = LinkStatus(s)
+	case string:
+		*e = LinkStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for LinkStatus: %T", src)
+	}
+	return nil
+}
+
+type NullLinkStatus struct {
+	LinkStatus LinkStatus
+	Valid      bool // Valid is true if LinkStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullLinkStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.LinkStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.LinkStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullLinkStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.LinkStatus), nil
+}
+
+type UnitPref string
+
+const (
+	UnitPrefKg UnitPref = "kg"
+	UnitPrefLb UnitPref = "lb"
+)
+
+func (e *UnitPref) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = UnitPref(s)
+	case string:
+		*e = UnitPref(s)
+	default:
+		return fmt.Errorf("unsupported scan type for UnitPref: %T", src)
+	}
+	return nil
+}
+
+type NullUnitPref struct {
+	UnitPref UnitPref
+	Valid    bool // Valid is true if UnitPref is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullUnitPref) Scan(value interface{}) error {
+	if value == nil {
+		ns.UnitPref, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.UnitPref.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullUnitPref) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.UnitPref), nil
+}
+
+type Actor struct {
+	ID                pgtype.UUID
+	Kind              ActorKind
+	Role              ActorRole
+	DisplayName       string
+	DisplayNameCustom bool
+	Email             string
+	PhotoUrl          string
+	FirebaseUid       pgtype.Text
+	UnitPref          UnitPref
+	Timezone          string
+	LastActiveAt      pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type ApiKey struct {
+	ID         pgtype.UUID
+	ActorID    pgtype.UUID
+	Prefix     string
+	KeyHash    []byte
+	Label      string
+	LastUsedAt pgtype.Timestamptz
+	RevokedAt  pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+}
+
+type AssistantLink struct {
+	AssistantID pgtype.UUID
+	CoachID     pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
+}
 
 type ClockOffset struct {
 	ID            bool
 	OffsetSeconds int64
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type CoachClient struct {
+	ID                pgtype.UUID
+	CoachID           pgtype.UUID
+	ClientID          pgtype.UUID
+	Status            LinkStatus
+	Source            LinkSource
+	StartedAt         pgtype.Timestamptz
+	EndedAt           pgtype.Timestamptz
+	LowQueueAlerted   bool
+	InactiveAlertedAt pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type CoachProfile struct {
+	ActorID          pgtype.UUID
+	Bio              string
+	Specialties      []string
+	AcceptingClients bool
+	MaxClients       int32
+	SupervisorID     pgtype.UUID
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+type Device struct {
+	ID        pgtype.UUID
+	ActorID   pgtype.UUID
+	FcmToken  string
+	Platform  string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
+type Exercise struct {
+	ID           pgtype.UUID
+	Name         string
+	Description  string
+	MuscleGroup  string
+	Equipment    string
+	OwnerCoachID pgtype.UUID
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type Invitation struct {
+	ID        pgtype.UUID
+	CoachID   pgtype.UUID
+	Token     string
+	ExpiresAt pgtype.Timestamptz
+	UsedBy    pgtype.UUID
+	UsedAt    pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
 }

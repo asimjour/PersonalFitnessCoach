@@ -27,6 +27,7 @@ type Config struct {
 	VideoBucket       string
 	TickSecret        string
 	PublicURL         string
+	AdminEmails       []string
 }
 
 // LoadFromEnv loads and validates server configuration from process environment variables.
@@ -74,12 +75,27 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		VideoBucket:       get("VIDEO_BUCKET", ""),
 		TickSecret:        get("TICK_SECRET", ""),
 		PublicURL:         get("PUBLIC_URL", "http://localhost:8080"),
+		AdminEmails:       splitCSV(get("SPOTTER_ADMIN_EMAILS", "")),
 	}
 
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func splitCSV(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 // Validate enforces environment safety constraints from docs/spec/02-architecture.md §2.4-2.5.
