@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Spotter 24/7 API
-  version: 0.1.0
+  version: 0.2.0
   description: Server API for the Spotter 24/7 coaching platform.
 servers:
   - url: http://localhost:8080
@@ -44,6 +44,8 @@ paths:
     get:
       summary: Current server time
       operationId: getTime
+      security:
+        - BearerAuth: []
       responses:
         "200":
           description: Current UTC timestamp from the server clock
@@ -51,14 +53,786 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/admin/clock/advance:
+    post:
+      summary: Advance controllable server clock (admin, local/dev only)
+      operationId: adminAdvanceClock
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seconds]
+              properties:
+                seconds:
+                  type: integer
+                  minimum: 1
+      responses:
+        "200":
+          description: New clock time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/me:
+    get:
+      summary: Get current authenticated actor, active link, and coach profile
+      operationId: getMe
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Actor details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      summary: Update current human actor profile settings
+      operationId: patchMe
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name:
+                  type: string
+                unit_pref:
+                  type: string
+                  enum: [kg, lb]
+                timezone:
+                  type: string
+      responses:
+        "200":
+          description: Updated actor details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/devices:
+    post:
+      summary: Register or update a push notification token
+      operationId: postDevice
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fcm_token, platform]
+              properties:
+                fcm_token:
+                  type: string
+                platform:
+                  type: string
+                  enum: [android, ios, web]
+      responses:
+        "204":
+          description: Device registered
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/devices/{fcm_token}:
+    delete:
+      summary: Remove a registered push notification token
+      operationId: deleteDevice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fcm_token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Device removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/admin/agents:
+    post:
+      summary: Create an agent actor and issue its initial API key
+      operationId: adminCreateAgent
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name, role]
+              properties:
+                display_name:
+                  type: string
+                role:
+                  type: string
+                  enum: [coach, none]
+                bio:
+                  type: string
+                specialties:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "201":
+          description: Created agent and initial API key (shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAgentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/admin/agents/{id}/keys:
+    post:
+      summary: Issue an additional API key for an agent
+      operationId: adminIssueKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                label:
+                  type: string
+      responses:
+        "201":
+          description: Created API key (shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/keys/{key_id}:
+    delete:
+      summary: Revoke an agent API key
+      operationId: adminRevokeKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: API key revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/actors/{id}/role:
+    post:
+      summary: Set an actor's role
+      operationId: adminSetActorRole
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [client, coach, admin]
+      responses:
+        "200":
+          description: Updated actor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Actor"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/admin/coaches/{id}/supervisor:
+    put:
+      summary: Assign a human supervisor to an AI coach
+      operationId: adminSetCoachSupervisor
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [supervisor_id]
+              properties:
+                supervisor_id:
+                  type: string
+      responses:
+        "200":
+          description: Updated coach profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/assistants:
+    post:
+      summary: Link an assistant agent to a human coach
+      operationId: adminLinkAssistant
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assistant_id, coach_id]
+              properties:
+                assistant_id:
+                  type: string
+                coach_id:
+                  type: string
+      responses:
+        "201":
+          description: Assistant linked to coach
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [assistant_id, coach_id]
+                properties:
+                  assistant_id:
+                    type: string
+                  coach_id:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/admin/assistants/{assistant_id}/{coach_id}:
+    delete:
+      summary: Unlink an assistant agent from a human coach
+      operationId: adminUnlinkAssistant
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: assistant_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: coach_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Assistant unlinked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/actors:
+    get:
+      summary: List actors (admin only)
+      operationId: adminListActors
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated actors list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActorListPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/coaches:
+    get:
+      summary: List coaches available for new clients
+      operationId: listCoaches
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated list of eligible coaches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachCardPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/me/coach:
+    post:
+      summary: Pick a coach or request auto-assignment
+      operationId: postMeCoach
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                coach_id:
+                  type: string
+                auto:
+                  type: boolean
+      responses:
+        "200":
+          description: Active coaching link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/coach/profile:
+    patch:
+      summary: Update calling coach's profile
+      operationId: patchCoachProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                bio:
+                  type: string
+                specialties:
+                  type: array
+                  items:
+                    type: string
+                accepting_clients:
+                  type: boolean
+                max_clients:
+                  type: integer
+      responses:
+        "200":
+          description: Updated coach profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/clients:
+    get:
+      summary: List active clients visible to a coach, assistant, or supervisor
+      operationId: listClients
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated list of active client summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSummaryPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/links/{link_id}:
+    get:
+      summary: Get a coaching link
+      operationId: getLink
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Coaching link details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/invitations:
+    post:
+      summary: Create a single-use 14-day coach invitation
+      operationId: createInvitation
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Created invitation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      summary: List invitations created by the calling coach
+      operationId: listInvitations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated invitations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/invitations/{token}:
+    get:
+      summary: Inspect an invitation token
+      operationId: getInvitation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Invitation details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/invitations/{token}/accept:
+    post:
+      summary: Accept a coach invitation
+      operationId: acceptInvitation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active coaching link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Expired"
+  /v1/exercises:
+    get:
+      summary: List shared exercises (plus calling coach's custom exercises)
+      operationId: listExercises
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated exercise list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExercisePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Create a coach-owned custom exercise
+      operationId: createExercise
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                muscle_group:
+                  type: string
+                equipment:
+                  type: string
+      responses:
+        "201":
+          description: Created exercise
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exercise"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    BadRequest:
+      description: Validation or malformed request error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, or revoked credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Caller role or relation cannot perform this action
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource does not exist or caller has no access
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: State or uniqueness conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Expired:
+      description: Invitation expired
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   schemas:
     ErrorBody:
       type: object
       additionalProperties: false
-      required:
-        - code
-        - message
+      required: [code, message]
       properties:
         code:
           type: string
@@ -77,30 +851,295 @@ components:
     ErrorResponse:
       type: object
       additionalProperties: false
-      required:
-        - error
+      required: [error]
       properties:
         error:
           $ref: "#/components/schemas/ErrorBody"
     HealthResponse:
       type: object
       additionalProperties: false
-      required:
-        - status
-        - version
+      required: [status, version]
       properties:
         status:
           type: string
-          enum:
-            - ok
+          enum: [ok]
         version:
           type: string
     TimeResponse:
       type: object
       additionalProperties: false
-      required:
-        - now
+      required: [now]
       properties:
         now:
           type: string
           format: date-time
+    Actor:
+      type: object
+      additionalProperties: false
+      required: [id, kind, role, display_name, email, photo_url, unit_pref, timezone, last_active_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        role:
+          type: string
+          enum: [client, coach, admin, none]
+        display_name:
+          type: string
+        email:
+          type: string
+        photo_url:
+          type: string
+        unit_pref:
+          type: string
+          enum: [kg, lb]
+        timezone:
+          type: string
+        last_active_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    CoachProfile:
+      type: object
+      additionalProperties: false
+      required: [actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id]
+      properties:
+        actor_id:
+          type: string
+          format: uuid
+        bio:
+          type: string
+        specialties:
+          type: array
+          items:
+            type: string
+        accepting_clients:
+          type: boolean
+        max_clients:
+          type: integer
+        supervisor_id:
+          type: ["string", "null"]
+          format: uuid
+    Link:
+      type: object
+      additionalProperties: false
+      required: [id, coach, client, status, source, started_at, ended_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        coach:
+          $ref: "#/components/schemas/Actor"
+        client:
+          $ref: "#/components/schemas/Actor"
+        status:
+          type: string
+          enum: [active, ended]
+        source:
+          type: string
+          enum: [picked, assigned, invited, admin]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: ["string", "null"]
+          format: date-time
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [actor]
+      properties:
+        actor:
+          $ref: "#/components/schemas/Actor"
+        link:
+          $ref: "#/components/schemas/Link"
+        coach_profile:
+          $ref: "#/components/schemas/CoachProfile"
+    CreatedAPIKey:
+      type: object
+      additionalProperties: false
+      required: [id, prefix, key]
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+        key:
+          type: string
+    CreatedAgentResponse:
+      type: object
+      additionalProperties: false
+      required: [actor, api_key]
+      properties:
+        actor:
+          $ref: "#/components/schemas/Actor"
+        api_key:
+          $ref: "#/components/schemas/CreatedAPIKey"
+    ActorListPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Actor"
+        next_cursor:
+          type: ["string", "null"]
+    CoachCard:
+      type: object
+      additionalProperties: false
+      required: [id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        display_name:
+          type: string
+        photo_url:
+          type: string
+        bio:
+          type: string
+        specialties:
+          type: array
+          items:
+            type: string
+        active_clients:
+          type: integer
+        max_clients:
+          type: integer
+    CoachCardPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoachCard"
+        next_cursor:
+          type: ["string", "null"]
+    ClientSummary:
+      type: object
+      additionalProperties: false
+      required: [link_id, client, started_at, last_active_at, visible_count, hidden_count, last_check_in]
+      properties:
+        link_id:
+          type: string
+          format: uuid
+        client:
+          $ref: "#/components/schemas/Actor"
+        started_at:
+          type: string
+          format: date-time
+        last_active_at:
+          type: ["string", "null"]
+          format: date-time
+        visible_count:
+          type: integer
+        hidden_count:
+          type: integer
+        last_check_in:
+          type: ["object", "null"]
+    ClientSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientSummary"
+        next_cursor:
+          type: ["string", "null"]
+    Invitation:
+      type: object
+      additionalProperties: false
+      required: [id, token, url, expires_at, used_by, used_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        token:
+          type: string
+        url:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        used_by:
+          type: ["string", "null"]
+          format: uuid
+        used_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    InvitationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+        next_cursor:
+          type: ["string", "null"]
+    InvitationDetail:
+      type: object
+      additionalProperties: false
+      required: [coach, expires_at, expired, used]
+      properties:
+        coach:
+          $ref: "#/components/schemas/CoachCard"
+        expires_at:
+          type: string
+          format: date-time
+        expired:
+          type: boolean
+        used:
+          type: boolean
+    Exercise:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, muscle_group, equipment, owner_coach_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        muscle_group:
+          type: string
+        equipment:
+          type: string
+        owner_coach_id:
+          type: ["string", "null"]
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    ExercisePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exercise"
+        next_cursor:
+          type: ["string", "null"]

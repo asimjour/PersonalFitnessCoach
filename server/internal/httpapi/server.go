@@ -10,7 +10,11 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/exercises"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/matching"
 )
 
 // DBPinger checks database reachability (satisfied by *pgxpool.Pool).
@@ -20,14 +24,17 @@ type DBPinger interface {
 
 // Dependencies holds injected dependencies for the HTTP API server.
 type Dependencies struct {
-	Pool    *pgxpool.Pool
-	Pinger  DBPinger
-	Clock   clock.Clock
-	Logger  *slog.Logger
-	Version string
+	Pool              *pgxpool.Pool
+	Pinger            DBPinger
+	Clock             clock.Clock
+	ControllableClock *clock.Controllable
+	Authenticator     *auth.Authenticator
+	Logger            *slog.Logger
+	Version           string
+	PublicURL         string
 }
 
-// NewRouter constructs the Chi HTTP router with middleware and S0 routes.
+// NewRouter constructs the Chi HTTP router with middleware and S0/S1 routes.
 func NewRouter(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil {
@@ -44,6 +51,10 @@ func NewRouter(deps Dependencies) http.Handler {
 	version := deps.Version
 	if version == "" {
 		version = "dev"
+	}
+	publicURL := deps.PublicURL
+	if publicURL == "" {
+		publicURL = "http://localhost:8080"
 	}
 
 	r := chi.NewRouter()
@@ -62,28 +73,71 @@ func NewRouter(deps Dependencies) http.Handler {
 	})
 
 	h := &handlers{
-		pinger:  pinger,
-		clock:   clk,
-		logger:  logger,
-		version: version,
+		pinger:    pinger,
+		clock:     clk,
+		logger:    logger,
+		version:   version,
+		actors:    actors.NewService(deps.Pool, clk, deps.ControllableClock),
+		matching:  matching.NewService(deps.Pool, clk, publicURL),
+		exercises: exercises.NewService(deps.Pool, clk),
 	}
 
 	r.Get("/healthz", h.healthz)
 	// Cloud Run's Google Front End reserves /healthz on *.run.app; /health serves the same check.
 	r.Get("/health", h.healthz)
+
 	r.Route("/v1", func(r chi.Router) {
-		// Auth middleware is attached in Milestone S1 (docs/spec/08-milestones.md).
+		r.Use(requireAuth(deps.Authenticator))
+
+		// Time
 		r.Get("/time", h.getTime)
+
+		// Me & devices
+		r.Get("/me", h.getMe)
+		r.Patch("/me", h.patchMe)
+		r.Post("/me/coach", h.postMeCoach)
+		r.Post("/devices", h.postDevice)
+		r.Delete("/devices/{fcm_token}", h.deleteDevice)
+
+		// Admin
+		r.Route("/admin", func(r chi.Router) {
+			r.Post("/clock/advance", h.adminAdvanceClock)
+			r.Post("/agents", h.adminCreateAgent)
+			r.Post("/agents/{id}/keys", h.adminIssueKey)
+			r.Delete("/keys/{key_id}", h.adminRevokeKey)
+			r.Post("/actors/{id}/role", h.adminSetRole)
+			r.Put("/coaches/{id}/supervisor", h.adminSetSupervisor)
+			r.Post("/assistants", h.adminLinkAssistant)
+			r.Delete("/assistants/{assistant_id}/{coach_id}", h.adminUnlinkAssistant)
+			r.Get("/actors", h.adminListActors)
+		})
+
+		// Coaches, matching, invitations & links
+		r.Get("/coaches", h.listCoaches)
+		r.Patch("/coach/profile", h.patchCoachProfile)
+		r.Get("/clients", h.listClients)
+		r.Get("/links/{link_id}", h.getLink)
+		r.Post("/invitations", h.createInvitation)
+		r.Get("/invitations", h.listInvitations)
+		r.Get("/invitations/{token}", h.getInvitation)
+		r.Post("/invitations/{token}/accept", h.acceptInvitation)
+
+		// Exercises
+		r.Get("/exercises", h.listExercises)
+		r.Post("/exercises", h.createExercise)
 	})
 
 	return r
 }
 
 type handlers struct {
-	pinger  DBPinger
-	clock   clock.Clock
-	logger  *slog.Logger
-	version string
+	pinger    DBPinger
+	clock     clock.Clock
+	logger    *slog.Logger
+	version   string
+	actors    *actors.Service
+	matching  *matching.Service
+	exercises *exercises.Service
 }
 
 type healthResponse struct {

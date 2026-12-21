@@ -61,10 +61,16 @@ func TestHealthzAndTime(t *testing.T) {
 		}
 	})
 
-	t.Run("GET /v1/time follows fake clock", func(t *testing.T) {
-		resp := api.Do(http.MethodGet, "/v1/time", nil)
+	t.Run("GET /v1/time requires auth and follows fake clock", func(t *testing.T) {
+		unauth := api.Do(http.MethodGet, "/v1/time", nil)
+		if unauth.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 without token, got %d", unauth.StatusCode)
+		}
+
+		client := api.ClientActor("timeuser")
+		resp := api.DoAs(client, http.MethodGet, "/v1/time", nil)
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("expected 200, got %d", resp.StatusCode)
+			t.Fatalf("expected 200, got %d (%s)", resp.StatusCode, string(resp.Body))
 		}
 		var body struct {
 			Now string `json:"now"`
@@ -75,7 +81,7 @@ func TestHealthzAndTime(t *testing.T) {
 		}
 
 		api.Clock.Advance(24 * time.Hour)
-		resp = api.Do(http.MethodGet, "/v1/time", nil)
+		resp = api.DoAs(client, http.MethodGet, "/v1/time", nil)
 		resp.DecodeJSON(t, &body)
 		if body.Now != "2026-01-16T10:00:00Z" {
 			t.Fatalf("expected 2026-01-16T10:00:00Z after advance, got %q", body.Now)
@@ -83,7 +89,7 @@ func TestHealthzAndTime(t *testing.T) {
 	})
 
 	t.Run("unknown route returns JSON 404", func(t *testing.T) {
-		resp := api.DoRaw(http.MethodGet, "/v1/does-not-exist", nil)
+		resp := api.DoRaw(http.MethodGet, "/does-not-exist", nil)
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("expected 404, got %d", resp.StatusCode)
 		}

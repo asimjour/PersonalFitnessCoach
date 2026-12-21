@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/config"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
@@ -44,15 +45,31 @@ func run(logger *slog.Logger) error {
 	}
 
 	var clk clock.Clock = clock.Real{}
+	var ctrlClock *clock.Controllable
 	if cfg.ControllableClock {
-		clk = clock.NewControllable(clock.Real{}, pool, logger)
+		ctrlClock = clock.NewControllable(clock.Real{}, pool, logger)
+		clk = ctrlClock
 	}
 
+	var verifier auth.Verifier
+	if cfg.DevAuth {
+		verifier = auth.DevVerifier{}
+	} else {
+		verifier, err = auth.NewFirebaseVerifier(ctx, cfg.FirebaseProjectID)
+		if err != nil {
+			return err
+		}
+	}
+	authenticator := auth.NewAuthenticator(pool, clk, verifier, cfg.AdminEmails)
+
 	router := httpapi.NewRouter(httpapi.Dependencies{
-		Pool:    pool,
-		Clock:   clk,
-		Logger:  logger,
-		Version: cfg.Version,
+		Pool:              pool,
+		Clock:             clk,
+		ControllableClock: ctrlClock,
+		Authenticator:     authenticator,
+		Logger:            logger,
+		Version:           cfg.Version,
+		PublicURL:         cfg.PublicURL,
 	})
 
 	srv := &http.Server{

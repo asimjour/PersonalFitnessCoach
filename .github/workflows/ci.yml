@@ -43,12 +43,12 @@ jobs:
           TEST_DATABASE_URL: postgres://spotter:spotter@localhost:5432/postgres?sslmode=disable
         run: make check
 
-      - name: Coverage report
+      - name: Domain coverage report
         env:
           TEST_DATABASE_URL: postgres://spotter:spotter@localhost:5432/postgres?sslmode=disable
         run: |
           cd server
-          go test -coverprofile=coverage.out ./...
+          go test -coverpkg=./internal/domain/... -coverprofile=coverage.out ./internal/domain/... ./internal/httpapi/...
           go tool cover -func=coverage.out | tail -n 20
 
       - name: Build server container image

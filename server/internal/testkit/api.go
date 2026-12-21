@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,12 +20,22 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
 )
 
+// TestActor represents a provisioned actor and its Bearer token in API tests.
+type TestActor struct {
+	ID          string
+	Token       string
+	KeyID       string
+	DisplayName string
+	Email       string
+}
+
 // API wraps a live httptest server backed by a fresh Postgres database, fake clock,
-// and an OpenAPI response validator.
+// dev authentication, and an OpenAPI response validator.
 type API struct {
 	T      *testing.T
 	Pool   *pgxpool.Pool
@@ -32,6 +43,8 @@ type API struct {
 	Server *httptest.Server
 	Client *http.Client
 	Router routers.Router
+
+	admin *TestActor
 }
 
 // Response captures an HTTP response body for assertions and OpenAPI validation.
@@ -50,20 +63,42 @@ func (r *Response) DecodeJSON(t *testing.T, dst any) {
 }
 
 // NewAPI constructs an isolated API test harness with a migrated Postgres DB,
-// fake clock, and OpenAPI validator wired against api/openapi.yaml.
+// fake clock, dev auth verifier, and OpenAPI validator wired against api/openapi.yaml.
 func NewAPI(t *testing.T) *API {
 	t.Helper()
+	return newAPI(t, false)
+}
+
+// NewAPIWithControllableClock constructs an API test harness with the DB-backed controllable clock enabled.
+func NewAPIWithControllableClock(t *testing.T) *API {
+	t.Helper()
+	return newAPI(t, true)
+}
+
+func newAPI(t *testing.T, enableControllableClock bool) *API {
+	t.Helper()
 	pool := NewDB(t)
-	clk := clock.NewFake(time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC))
+	fakeClk := clock.NewFake(time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC))
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 
+	var clk clock.Clock = fakeClk
+	var ctrl *clock.Controllable
+	if enableControllableClock {
+		ctrl = clock.NewControllable(fakeClk, pool, logger)
+		clk = ctrl
+	}
+
+	authenticator := auth.NewAuthenticator(pool, clk, auth.DevVerifier{}, []string{"admin@example.com"})
 	handler := httpapi.NewRouter(httpapi.Dependencies{
-		Pool:    pool,
-		Clock:   clk,
-		Logger:  logger,
-		Version: "test",
+		Pool:              pool,
+		Clock:             clk,
+		ControllableClock: ctrl,
+		Authenticator:     authenticator,
+		Logger:            logger,
+		Version:           "test",
+		PublicURL:         "https://spotter.test",
 	})
-	return NewAPIWithHandler(t, pool, clk, handler)
+	return NewAPIWithHandler(t, pool, fakeClk, handler)
 }
 
 // NewAPIWithHandler constructs an API harness around a custom http.Handler (for error-path tests).
@@ -111,19 +146,178 @@ func LoadOpenAPIRouter(t *testing.T) routers.Router {
 	return router
 }
 
-// Do sends a request and validates the response against api/openapi.yaml.
+// Admin signs in and returns the test harness's admin actor.
+func (a *API) Admin() TestActor {
+	a.T.Helper()
+	if a.admin != nil {
+		return *a.admin
+	}
+	tok := "dev:admin-uid:admin@example.com:Admin"
+	resp := a.DoWithToken(tok, http.MethodGet, "/v1/me", nil)
+	if resp.StatusCode != http.StatusOK {
+		a.T.Fatalf("bootstrap admin: status %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	var me struct {
+		Actor struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+			Email       string `json:"email"`
+		} `json:"actor"`
+	}
+	resp.DecodeJSON(a.T, &me)
+	act := TestActor{
+		ID:          me.Actor.ID,
+		Token:       tok,
+		DisplayName: me.Actor.DisplayName,
+		Email:       me.Actor.Email,
+	}
+	a.admin = &act
+	return act
+}
+
+// Client signs in a new human client with a dev token.
+func (a *API) ClientActor(handle string) TestActor {
+	a.T.Helper()
+	email := fmt.Sprintf("%s@example.com", handle)
+	tok := fmt.Sprintf("dev:%s-uid:%s:%s", handle, email, handle)
+	resp := a.DoWithToken(tok, http.MethodGet, "/v1/me", nil)
+	if resp.StatusCode != http.StatusOK {
+		a.T.Fatalf("create client %s: status %d (%s)", handle, resp.StatusCode, string(resp.Body))
+	}
+	var me struct {
+		Actor struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+			Email       string `json:"email"`
+		} `json:"actor"`
+	}
+	resp.DecodeJSON(a.T, &me)
+	return TestActor{
+		ID:          me.Actor.ID,
+		Token:       tok,
+		DisplayName: me.Actor.DisplayName,
+		Email:       me.Actor.Email,
+	}
+}
+
+// HumanCoach creates a human actor and promotes them to coach via the admin API.
+func (a *API) HumanCoach(handle string) TestActor {
+	a.T.Helper()
+	c := a.ClientActor(handle)
+	admin := a.Admin()
+	resp := a.DoAs(admin, http.MethodPost, "/v1/admin/actors/"+c.ID+"/role", map[string]string{"role": "coach"})
+	if resp.StatusCode != http.StatusOK {
+		a.T.Fatalf("promote human coach %s: status %d (%s)", handle, resp.StatusCode, string(resp.Body))
+	}
+	return c
+}
+
+// AICoach creates an AI coach agent and assigns supervisor (if supervisor.ID != "").
+func (a *API) AICoach(name string, supervisor *TestActor) TestActor {
+	a.T.Helper()
+	admin := a.Admin()
+	resp := a.DoAs(admin, http.MethodPost, "/v1/admin/agents", map[string]any{
+		"display_name": name,
+		"role":         "coach",
+		"bio":          "AI fitness coach",
+		"specialties":  []string{"strength"},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		a.T.Fatalf("create AI coach %s: status %d (%s)", name, resp.StatusCode, string(resp.Body))
+	}
+	var created struct {
+		Actor struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+		} `json:"actor"`
+		APIKey struct {
+			ID  string `json:"id"`
+			Key string `json:"key"`
+		} `json:"api_key"`
+	}
+	resp.DecodeJSON(a.T, &created)
+
+	if supervisor != nil {
+		supResp := a.DoAs(admin, http.MethodPut, "/v1/admin/coaches/"+created.Actor.ID+"/supervisor", map[string]string{
+			"supervisor_id": supervisor.ID,
+		})
+		if supResp.StatusCode != http.StatusOK {
+			a.T.Fatalf("set supervisor for %s: status %d (%s)", name, supResp.StatusCode, string(supResp.Body))
+		}
+	}
+
+	return TestActor{
+		ID:          created.Actor.ID,
+		Token:       created.APIKey.Key,
+		KeyID:       created.APIKey.ID,
+		DisplayName: created.Actor.DisplayName,
+	}
+}
+
+// Assistant creates an assistant agent (role=none) and links it to coach.
+func (a *API) Assistant(name string, coach TestActor) TestActor {
+	a.T.Helper()
+	admin := a.Admin()
+	resp := a.DoAs(admin, http.MethodPost, "/v1/admin/agents", map[string]any{
+		"display_name": name,
+		"role":         "none",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		a.T.Fatalf("create assistant %s: status %d (%s)", name, resp.StatusCode, string(resp.Body))
+	}
+	var created struct {
+		Actor struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+		} `json:"actor"`
+		APIKey struct {
+			ID  string `json:"id"`
+			Key string `json:"key"`
+		} `json:"api_key"`
+	}
+	resp.DecodeJSON(a.T, &created)
+
+	linkResp := a.DoAs(admin, http.MethodPost, "/v1/admin/assistants", map[string]string{
+		"assistant_id": created.Actor.ID,
+		"coach_id":     coach.ID,
+	})
+	if linkResp.StatusCode != http.StatusCreated {
+		a.T.Fatalf("link assistant %s: status %d (%s)", name, linkResp.StatusCode, string(linkResp.Body))
+	}
+
+	return TestActor{
+		ID:          created.Actor.ID,
+		Token:       created.APIKey.Key,
+		KeyID:       created.APIKey.ID,
+		DisplayName: created.Actor.DisplayName,
+	}
+}
+
+// Do sends an unauthenticated request and validates the response against api/openapi.yaml.
 func (a *API) Do(method, path string, body any) *Response {
 	a.T.Helper()
-	return a.do(method, path, body, true)
+	return a.do(method, path, "", body, true)
+}
+
+// DoAs sends an authenticated request as actor and validates the response against api/openapi.yaml.
+func (a *API) DoAs(actor TestActor, method, path string, body any) *Response {
+	a.T.Helper()
+	return a.do(method, path, actor.Token, body, true)
+}
+
+// DoWithToken sends a request with an explicit Bearer token and validates the response against api/openapi.yaml.
+func (a *API) DoWithToken(token, method, path string, body any) *Response {
+	a.T.Helper()
+	return a.do(method, path, token, body, true)
 }
 
 // DoRaw sends a request without OpenAPI route validation (for undocumented routes like 404 tests).
 func (a *API) DoRaw(method, path string, body any) *Response {
 	a.T.Helper()
-	return a.do(method, path, body, false)
+	return a.do(method, path, "", body, false)
 }
 
-func (a *API) do(method, path string, body any, validate bool) *Response {
+func (a *API) do(method, path, bearerToken string, body any, validate bool) *Response {
 	a.T.Helper()
 
 	var reqBytes []byte
@@ -141,6 +335,9 @@ func (a *API) do(method, path string, body any, validate bool) *Response {
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if bearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+bearerToken)
 	}
 
 	resp, err := a.Client.Do(req)
@@ -162,6 +359,9 @@ func (a *API) do(method, path string, body any, validate bool) *Response {
 		if body != nil {
 			validateReq.Header.Set("Content-Type", "application/json")
 		}
+		if bearerToken != "" {
+			validateReq.Header.Set("Authorization", "Bearer "+bearerToken)
+		}
 
 		route, pathParams, err := a.Router.FindRoute(validateReq)
 		if err != nil {
@@ -172,6 +372,9 @@ func (a *API) do(method, path string, body any, validate bool) *Response {
 			Request:    validateReq,
 			PathParams: pathParams,
 			Route:      route,
+			Options: &openapi3filter.Options{
+				AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
+			},
 		}
 		respInput := &openapi3filter.ResponseValidationInput{
 			RequestValidationInput: reqInput,
@@ -180,6 +383,7 @@ func (a *API) do(method, path string, body any, validate bool) *Response {
 			Body:                   io.NopCloser(bytes.NewReader(respBytes)),
 			Options: &openapi3filter.Options{
 				IncludeResponseStatus: true,
+				AuthenticationFunc:    openapi3filter.NoopAuthenticationFunc,
 			},
 		}
 		if err := openapi3filter.ValidateResponse(context.Background(), respInput); err != nil {
