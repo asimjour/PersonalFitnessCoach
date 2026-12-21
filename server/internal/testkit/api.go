@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -22,7 +23,9 @@ import (
 
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
 )
 
 // TestActor represents a provisioned actor and its Bearer token in API tests.
@@ -37,12 +40,13 @@ type TestActor struct {
 // API wraps a live httptest server backed by a fresh Postgres database, fake clock,
 // dev authentication, and an OpenAPI response validator.
 type API struct {
-	T      *testing.T
-	Pool   *pgxpool.Pool
-	Clock  *clock.Fake
-	Server *httptest.Server
-	Client *http.Client
-	Router routers.Router
+	T        *testing.T
+	Pool     *pgxpool.Pool
+	Clock    *clock.Fake
+	Notifier *notify.Recorder
+	Server   *httptest.Server
+	Client   *http.Client
+	Router   routers.Router
 
 	admin *TestActor
 }
@@ -88,17 +92,21 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 		clk = ctrl
 	}
 
+	recorder := notify.NewRecorder()
 	authenticator := auth.NewAuthenticator(pool, clk, auth.DevVerifier{}, []string{"admin@example.com"})
 	handler := httpapi.NewRouter(httpapi.Dependencies{
 		Pool:              pool,
 		Clock:             clk,
 		ControllableClock: ctrl,
 		Authenticator:     authenticator,
+		Notifier:          recorder,
 		Logger:            logger,
 		Version:           "test",
 		PublicURL:         "https://spotter.test",
 	})
-	return NewAPIWithHandler(t, pool, fakeClk, handler)
+	api := NewAPIWithHandler(t, pool, fakeClk, handler)
+	api.Notifier = recorder
+	return api
 }
 
 // NewAPIWithHandler constructs an API harness around a custom http.Handler (for error-path tests).
@@ -291,6 +299,22 @@ func (a *API) Assistant(name string, coach TestActor) TestActor {
 		KeyID:       created.APIKey.ID,
 		DisplayName: created.Actor.DisplayName,
 	}
+}
+
+// Events reads the event feed for actor starting after cursor (T-3).
+func (a *API) Events(actor TestActor, after string) events.FeedPage {
+	a.T.Helper()
+	path := "/v1/events"
+	if after != "" {
+		path += "?after=" + url.QueryEscape(after)
+	}
+	resp := a.DoAs(actor, http.MethodGet, path, nil)
+	if resp.StatusCode != http.StatusOK {
+		a.T.Fatalf("GET %s: expected 200, got %d (%s)", path, resp.StatusCode, string(resp.Body))
+	}
+	var page events.FeedPage
+	resp.DecodeJSON(a.T, &page)
+	return page
 }
 
 // Do sends an unauthenticated request and validates the response against api/openapi.yaml.

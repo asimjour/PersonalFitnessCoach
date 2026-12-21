@@ -81,6 +81,12 @@ func TestSpotterCLI_S1Flow(t *testing.T) {
 		t.Fatalf("expected amir in sara's clients output: %s", clientsOut)
 	}
 
+	// 5b. Sara reads the link.started event via `spotter events`.
+	eventsOut := exec("--profile", "sara", "events")
+	if !strings.Contains(eventsOut, "link.started") {
+		t.Fatalf("expected link.started in sara's events output: %s", eventsOut)
+	}
+
 	// 6. Advance controllable clock via CLI.
 	clockOut := exec("--profile", "admin", "clock", "advance", "24h")
 	if !strings.Contains(clockOut, "2026-01-16T10:00:00Z") {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Spotter 24/7 API
-  version: 0.2.0
+  version: 0.3.0
   description: Server API for the Spotter 24/7 coaching platform.
 servers:
   - url: http://localhost:8080
@@ -785,6 +785,42 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/events:
+    get:
+      summary: Read visible committed events in commit-safe (txid, id) order
+      operationId: listEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: types
+          in: query
+          schema:
+            type: string
+        - name: link_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Commit-safe event feed page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventFeedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
 components:
   securitySchemes:
@@ -1143,3 +1179,60 @@ components:
             $ref: "#/components/schemas/Exercise"
         next_cursor:
           type: ["string", "null"]
+    EventActor:
+      type: object
+      additionalProperties: false
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+    EventSubject:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          type: string
+        id:
+          type: ["string", "null"]
+          format: uuid
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, type, occurred_at, link_id, actor, subject, payload]
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        link_id:
+          type: ["string", "null"]
+          format: uuid
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/EventActor"
+            - type: "null"
+        subject:
+          $ref: "#/components/schemas/EventSubject"
+        payload:
+          type: object
+          additionalProperties: true
+    EventFeedResponse:
+      type: object
+      additionalProperties: false
+      required: [events, next_cursor]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+        next_cursor:
+          type: string

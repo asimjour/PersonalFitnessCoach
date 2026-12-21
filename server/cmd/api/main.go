@@ -15,6 +15,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/config"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
 )
 
 func main() {
@@ -62,11 +63,20 @@ func run(logger *slog.Logger) error {
 	}
 	authenticator := auth.NewAuthenticator(pool, clk, verifier, cfg.AdminEmails)
 
+	var notifier notify.Notifier = &notify.Log{Logger: logger}
+	if cfg.Env == config.EnvDev || cfg.Env == config.EnvProd {
+		notifier, err = notify.NewFCM(ctx, cfg.FirebaseProjectID)
+		if err != nil {
+			return err
+		}
+	}
+
 	router := httpapi.NewRouter(httpapi.Dependencies{
 		Pool:              pool,
 		Clock:             clk,
 		ControllableClock: ctrlClock,
 		Authenticator:     authenticator,
+		Notifier:          notifier,
 		Logger:            logger,
 		Version:           cfg.Version,
 		PublicURL:         cfg.PublicURL,

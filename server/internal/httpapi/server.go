@@ -13,8 +13,10 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/exercises"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/matching"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
 )
 
 // DBPinger checks database reachability (satisfied by *pgxpool.Pool).
@@ -29,6 +31,7 @@ type Dependencies struct {
 	Clock             clock.Clock
 	ControllableClock *clock.Controllable
 	Authenticator     *auth.Authenticator
+	Notifier          notify.Notifier
 	Logger            *slog.Logger
 	Version           string
 	PublicURL         string
@@ -72,14 +75,17 @@ func NewRouter(deps Dependencies) http.Handler {
 		WriteError(w, http.StatusMethodNotAllowed, CodeBadRequest, "method not allowed")
 	})
 
+	dispatcher := events.NewDispatcher(deps.Pool, deps.Notifier, logger)
+
 	h := &handlers{
 		pinger:    pinger,
 		clock:     clk,
 		logger:    logger,
 		version:   version,
 		actors:    actors.NewService(deps.Pool, clk, deps.ControllableClock),
-		matching:  matching.NewService(deps.Pool, clk, publicURL),
+		matching:  matching.NewService(deps.Pool, clk, publicURL, dispatcher),
 		exercises: exercises.NewService(deps.Pool, clk),
+		events:    events.NewService(deps.Pool),
 	}
 
 	r.Get("/healthz", h.healthz)
@@ -125,6 +131,9 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Exercises
 		r.Get("/exercises", h.listExercises)
 		r.Post("/exercises", h.createExercise)
+
+		// Event feed
+		r.Get("/events", h.listEvents)
 	})
 
 	return r
@@ -138,6 +147,7 @@ type handlers struct {
 	actors    *actors.Service
 	matching  *matching.Service
 	exercises *exercises.Service
+	events    *events.Service
 }
 
 type healthResponse struct {

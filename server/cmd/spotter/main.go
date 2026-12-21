@@ -72,6 +72,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdExercises(rest[1:], opts, stdout, stderr)
 	case "clock":
 		return cmdClock(rest[1:], opts, stdout, stderr)
+	case "events":
+		return cmdEvents(rest[1:], opts, stdout, stderr)
 	case "admin":
 		return cmdAdmin(rest[1:], opts, stdout, stderr)
 	default:
@@ -82,7 +84,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: spotter [--profile NAME] [--api URL] [--json] <command> [args]")
-	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, clock, admin")
+	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, events, clock, admin")
 }
 
 func configPath() (string, error) {
@@ -465,6 +467,89 @@ func cmdClock(args []string, opts globalOpts, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "Server clock is now %s\n", resp.Now)
 	return nil
+}
+
+func cmdEvents(args []string, opts globalOpts, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("events", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	follow := fs.Bool("follow", false, "poll continuously for new events")
+	after := fs.String("after", "", "cursor to resume from")
+	types := fs.String("types", "", "comma-separated event types filter")
+	linkID := fs.String("link", "", "filter by coaching link UUID")
+	limit := fs.Int("limit", 100, "page size (max 500)")
+	interval := fs.Duration("interval", 2*time.Second, "poll interval for --follow")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cursor := *after
+	for {
+		q := url.Values{}
+		if cursor != "" {
+			q.Set("after", cursor)
+		}
+		if *types != "" {
+			q.Set("types", *types)
+		}
+		if *linkID != "" {
+			q.Set("link_id", *linkID)
+		}
+		if *limit > 0 {
+			q.Set("limit", strconv.Itoa(*limit))
+		}
+		path := "/v1/events"
+		if enc := q.Encode(); enc != "" {
+			path += "?" + enc
+		}
+
+		raw, err := doAPI(opts, http.MethodGet, path, nil)
+		if err != nil {
+			return err
+		}
+
+		var page struct {
+			Events []struct {
+				ID         int64           `json:"id"`
+				Type       string          `json:"type"`
+				OccurredAt string          `json:"occurred_at"`
+				LinkID     *string         `json:"link_id"`
+				Payload    json.RawMessage `json:"payload"`
+			} `json:"events"`
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return err
+		}
+
+		if opts.jsonOutput {
+			if !*follow || len(page.Events) > 0 {
+				if err := writeRawJSON(stdout, raw); err != nil {
+					return err
+				}
+			}
+		} else if len(page.Events) > 0 {
+			tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+			if !*follow {
+				fmt.Fprintln(tw, "ID\tTIME\tTYPE\tLINK\tPAYLOAD")
+			}
+			for _, ev := range page.Events {
+				linkStr := "-"
+				if ev.LinkID != nil {
+					linkStr = *ev.LinkID
+				}
+				fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", ev.ID, ev.OccurredAt, ev.Type, linkStr, string(ev.Payload))
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+		}
+
+		cursor = page.NextCursor
+		if !*follow {
+			return nil
+		}
+		time.Sleep(*interval)
+	}
 }
 
 func cmdAdmin(args []string, opts globalOpts, stdout, stderr io.Writer) error {

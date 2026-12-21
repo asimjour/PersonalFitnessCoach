@@ -37,7 +37,7 @@ lint: fmt-check
 	cd server && staticcheck ./...
 
 test:
-	cd server && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 $$(go list ./... | grep -v '/scenarios$$')
+	cd server && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 -p 1 $$(go list ./... | grep -v '/scenarios$$')
 
 scenarios:
 	cd server && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./scenarios/...
