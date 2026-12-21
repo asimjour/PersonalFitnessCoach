@@ -17,23 +17,26 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 )
 
 const invitationTTL = 14 * 24 * time.Hour
 
 // Service implements coach directory, matching, invitations, and client listings (R-M1 to R-M5).
 type Service struct {
-	pool      *pgxpool.Pool
-	clock     clock.Clock
-	publicURL string
+	pool       *pgxpool.Pool
+	clock      clock.Clock
+	publicURL  string
+	dispatcher *events.Dispatcher
 }
 
 // NewService constructs a matching domain service.
-func NewService(pool *pgxpool.Pool, clk clock.Clock, publicURL string) *Service {
+func NewService(pool *pgxpool.Pool, clk clock.Clock, publicURL string, dispatcher *events.Dispatcher) *Service {
 	return &Service{
-		pool:      pool,
-		clock:     clk,
-		publicURL: strings.TrimRight(strings.TrimSpace(publicURL), "/"),
+		pool:       pool,
+		clock:      clk,
+		publicURL:  strings.TrimRight(strings.TrimSpace(publicURL), "/"),
+		dispatcher: dispatcher,
 	}
 }
 
@@ -181,6 +184,7 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 	now := db.Timestamptz(s.clock.Now())
 	var resultLink db.CoachClient
 	var coachActor db.Actor
+	var emitted []db.InsertEventRow
 
 	err := db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		// Serialize coach capacity and auto-assignment across concurrent requests (R-M2).
@@ -247,14 +251,27 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 			source = db.LinkSourceAssigned
 		}
 
-		// R-M4: linking ends any previous active link.
+		// R-M4, R-M5: linking ends any previous active link and emits link.ended in the same tx.
 		if hasExisting {
-			if _, txErr := q.EndActiveLinkForClient(ctx, db.EndActiveLinkForClientParams{
+			ended, txErr := q.EndActiveLinkForClient(ctx, db.EndActiveLinkForClientParams{
 				ClientID: caller.ID,
 				EndedAt:  now,
-			}); txErr != nil {
+			})
+			if txErr != nil {
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
+			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
+				Type:        events.TypeLinkEnded,
+				LinkID:      ended.ID,
+				ActorID:     caller.ID,
+				SubjectType: "link",
+				SubjectID:   ended.ID,
+				Payload:     map[string]any{},
+			})
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, ev)
 		}
 
 		var txErr error
@@ -267,6 +284,20 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 		if txErr != nil {
 			return fmt.Errorf("create coach_client link: %w", txErr)
 		}
+		// R-M5: linking emits link.started in the same transaction.
+		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
+			Type:        events.TypeLinkStarted,
+			LinkID:      resultLink.ID,
+			ActorID:     caller.ID,
+			SubjectType: "link",
+			SubjectID:   resultLink.ID,
+			Payload:     map[string]any{"source": string(source)},
+		})
+		if txErr != nil {
+			return txErr
+		}
+		emitted = append(emitted, ev)
+
 		coachActor, txErr = q.GetActorByID(ctx, targetCoachID)
 		if txErr != nil {
 			return fmt.Errorf("load coach actor: %w", txErr)
@@ -276,6 +307,7 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 	if err != nil {
 		return actors.LinkView{}, err
 	}
+	s.dispatcher.Dispatch(ctx, emitted)
 	return toLinkView(resultLink, coachActor, caller), nil
 }
 
@@ -550,6 +582,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 	nowTS := db.Timestamptz(now)
 	var resultLink db.CoachClient
 	var coachActor db.Actor
+	var emitted []db.InsertEventRow
 
 	err := db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		if txErr := q.AcquireCoachAssignmentLock(ctx); txErr != nil {
@@ -612,12 +645,25 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 		}
 
 		if hasExisting {
-			if _, txErr = q.EndActiveLinkForClient(ctx, db.EndActiveLinkForClientParams{
+			ended, txErr := q.EndActiveLinkForClient(ctx, db.EndActiveLinkForClientParams{
 				ClientID: caller.ID,
 				EndedAt:  nowTS,
-			}); txErr != nil {
+			})
+			if txErr != nil {
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
+			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
+				Type:        events.TypeLinkEnded,
+				LinkID:      ended.ID,
+				ActorID:     caller.ID,
+				SubjectType: "link",
+				SubjectID:   ended.ID,
+				Payload:     map[string]any{},
+			})
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, ev)
 		}
 
 		// R-M3: accepting an invitation links even if coach is not accepting new clients.
@@ -630,12 +676,26 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 		if txErr != nil {
 			return fmt.Errorf("create invited link: %w", txErr)
 		}
+		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
+			Type:        events.TypeLinkStarted,
+			LinkID:      resultLink.ID,
+			ActorID:     caller.ID,
+			SubjectType: "link",
+			SubjectID:   resultLink.ID,
+			Payload:     map[string]any{"source": string(db.LinkSourceInvited)},
+		})
+		if txErr != nil {
+			return txErr
+		}
+		emitted = append(emitted, ev)
+
 		coachActor, txErr = q.GetActorByID(ctx, inv.CoachID)
 		return txErr
 	})
 	if err != nil {
 		return actors.LinkView{}, err
 	}
+	s.dispatcher.Dispatch(ctx, emitted)
 	return toLinkView(resultLink, coachActor, caller), nil
 }
 

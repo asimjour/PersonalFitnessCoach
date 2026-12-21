@@ -299,6 +299,19 @@ type Device struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type Event struct {
+	ID            int64
+	Txid          pgtype.Uint64
+	OccurredAt    pgtype.Timestamptz
+	Type          string
+	CoachClientID pgtype.UUID
+	ActorID       pgtype.UUID
+	SubjectType   string
+	SubjectID     pgtype.UUID
+	Payload       []byte
+	CreatedAt     pgtype.Timestamptz
+}
+
 type Exercise struct {
 	ID           pgtype.UUID
 	Name         string

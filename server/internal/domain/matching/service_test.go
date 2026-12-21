@@ -38,7 +38,7 @@ func TestMatchingService_PaginationAndEdgeCases(t *testing.T) {
 
 	pool := testkit.NewDB(t)
 	clk := clock.NewFake(time.Date(2026, 4, 1, 8, 0, 0, 0, time.UTC))
-	svc := matching.NewService(pool, clk, "https://spotter.test/")
+	svc := matching.NewService(pool, clk, "https://spotter.test/", nil)
 	q := db.New(pool)
 	ctx := context.Background()
 
