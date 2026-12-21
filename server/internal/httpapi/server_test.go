@@ -46,6 +46,21 @@ func TestHealthzAndTime(t *testing.T) {
 		}
 	})
 
+	t.Run("GET /health alias ok", func(t *testing.T) {
+		resp := api.Do(http.MethodGet, "/health", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200, got %d (%s)", resp.StatusCode, string(resp.Body))
+		}
+		var body struct {
+			Status  string `json:"status"`
+			Version string `json:"version"`
+		}
+		resp.DecodeJSON(t, &body)
+		if body.Status != "ok" || body.Version != "test" {
+			t.Fatalf("unexpected health response: %+v", body)
+		}
+	})
+
 	t.Run("GET /v1/time follows fake clock", func(t *testing.T) {
 		resp := api.Do(http.MethodGet, "/v1/time", nil)
 		if resp.StatusCode != http.StatusOK {

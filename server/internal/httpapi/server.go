@@ -69,6 +69,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 
 	r.Get("/healthz", h.healthz)
+	// Cloud Run's Google Front End reserves /healthz on *.run.app; /health serves the same check.
+	r.Get("/health", h.healthz)
 	r.Route("/v1", func(r chi.Router) {
 		// Auth middleware is attached in Milestone S1 (docs/spec/08-milestones.md).
 		r.Get("/time", h.getTime)

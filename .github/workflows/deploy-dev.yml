@@ -59,7 +59,7 @@ jobs:
             --allow-unauthenticated \
             --quiet
 
-      - name: Set PUBLIC_URL and smoke test /healthz
+      - name: Set PUBLIC_URL and smoke test /health
         run: |
           SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" \
             --project="${GCP_PROJECT_ID}" \
@@ -71,6 +71,6 @@ jobs:
             --region="${GCP_REGION}" \
             --update-env-vars="PUBLIC_URL=${SERVICE_URL}" \
             --quiet
-          echo "Smoke testing ${SERVICE_URL}/healthz"
-          curl -fsSL "${SERVICE_URL}/healthz"
+          echo "Smoke testing ${SERVICE_URL}/health"
+          curl -fsSL "${SERVICE_URL}/health"
           echo ""

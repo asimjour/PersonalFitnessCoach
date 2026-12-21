@@ -23,6 +23,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /health:
+    get:
+      summary: Health check (Cloud Run alias for /healthz)
+      operationId: getHealth
+      responses:
+        "200":
+          description: Server and database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time:
     get:
       summary: Current server time
