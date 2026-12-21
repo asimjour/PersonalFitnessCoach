@@ -1,0 +1,76 @@
+name: Deploy Dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Build, push & deploy to Cloud Run (dev)
+    if: ${{ vars.GCP_PROJECT_NUMBER != '' }}
+    runs-on: ubuntu-latest
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      SERVICE_NAME: spotter-api
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: github-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push container image
+        run: |
+          IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/spotter/${SERVICE_NAME}:${GITHUB_SHA}"
+          docker build -f server/Dockerfile -t "${IMAGE}" server
+          docker push "${IMAGE}"
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "${SERVICE_NAME}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --image="${IMAGE}" \
+            --service-account="spotter-api@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+            --add-cloudsql-instances="${GCP_PROJECT_ID}:${GCP_REGION}:spotter-db" \
+            --set-env-vars="SPOTTER_ENV=dev,SPOTTER_VERSION=${GITHUB_SHA},FIREBASE_PROJECT_ID=${GCP_PROJECT_ID},VIDEO_BUCKET=${GCP_PROJECT_ID}-videos,SPOTTER_CONTROLLABLE_CLOCK=1" \
+            --set-secrets="DATABASE_URL=database-url:latest,TICK_SECRET=tick-secret:latest" \
+            --min-instances=0 \
+            --max-instances=3 \
+            --allow-unauthenticated \
+            --quiet
+
+      - name: Set PUBLIC_URL and smoke test /healthz
+        run: |
+          SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --format="value(status.url)" \
+            --quiet)
+          gcloud run services update "${SERVICE_NAME}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --update-env-vars="PUBLIC_URL=${SERVICE_URL}" \
+            --quiet
+          echo "Smoke testing ${SERVICE_URL}/healthz"
+          curl -fsSL "${SERVICE_URL}/healthz"
+          echo ""

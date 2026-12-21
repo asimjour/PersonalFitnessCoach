@@ -1,0 +1,49 @@
+export PATH := /usr/local/go/bin:$(HOME)/go/bin:$(PATH)
+
+DATABASE_URL ?= postgres://spotter:spotter@localhost:5432/spotter?sslmode=disable
+TEST_DATABASE_URL ?= postgres://spotter:spotter@localhost:5432/postgres?sslmode=disable
+SPOTTER_VERSION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
+
+.PHONY: db-up db-down run sqlc test scenarios lint fmt-check check seed
+
+db-up:
+	docker compose up -d --wait
+
+db-down:
+	docker compose down
+
+run:
+	cd server && \
+	DATABASE_URL="$(DATABASE_URL)" \
+	SPOTTER_ENV=local \
+	SPOTTER_VERSION="$(SPOTTER_VERSION)" \
+	SPOTTER_DEV_AUTH=1 \
+	SPOTTER_CONTROLLABLE_CLOCK=1 \
+	go run ./cmd/api
+
+sqlc:
+	cd server/internal/db && sqlc generate
+
+fmt-check:
+	@unformatted=$$(gofmt -l server); \
+	if [ -n "$$unformatted" ]; then \
+		echo "Unformatted Go files:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+
+lint: fmt-check
+	cd server && go vet ./...
+	cd server && staticcheck ./...
+
+test:
+	cd server && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 $$(go list ./... | grep -v '/scenarios$$')
+
+scenarios:
+	cd server && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./scenarios/...
+
+check: lint test scenarios
+
+seed:
+	@echo "spotter seed-demo is implemented in Milestone S7."
+	@exit 1

@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/config"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(logger); err != nil {
+		logger.Error("server exited with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.LoadFromEnv()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if err := db.MigrateUp(ctx, pool); err != nil {
+		return err
+	}
+
+	var clk clock.Clock = clock.Real{}
+	if cfg.ControllableClock {
+		clk = clock.NewControllable(clock.Real{}, pool, logger)
+	}
+
+	router := httpapi.NewRouter(httpapi.Dependencies{
+		Pool:    pool,
+		Clock:   clk,
+		Logger:  logger,
+		Version: cfg.Version,
+	})
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("starting spotter api server",
+			"port", cfg.Port,
+			"env", cfg.Env,
+			"version", cfg.Version,
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		logger.Info("shutting down server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return err
+		}
+		return <-errCh
+	}
+}

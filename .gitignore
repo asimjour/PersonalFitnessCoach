@@ -1,0 +1,17 @@
+# Binaries and build outputs
+bin/
+server/bin/
+*.exe
+*.out
+coverage.out
+
+# Local environment & dev data
+.env
+.env.*
+!.env.example
+.spotter-storage/
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/

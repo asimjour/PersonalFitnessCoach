@@ -1,0 +1,89 @@
+openapi: 3.1.0
+info:
+  title: Spotter 24/7 API
+  version: 0.1.0
+  description: Server API for the Spotter 24/7 coaching platform.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      operationId: getHealthz
+      responses:
+        "200":
+          description: Server and database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time:
+    get:
+      summary: Current server time
+      operationId: getTime
+      responses:
+        "200":
+          description: Current UTC timestamp from the server clock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeResponse"
+components:
+  schemas:
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - bad_request
+            - unauthenticated
+            - forbidden
+            - not_found
+            - conflict
+            - expired
+            - too_large
+            - rate_limited
+            - internal
+        message:
+          type: string
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - version
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        version:
+          type: string
+    TimeResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - now
+      properties:
+        now:
+          type: string
+          format: date-time
