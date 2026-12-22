@@ -228,6 +228,11 @@ func TestSpotterCLI_S1Flow(t *testing.T) {
 	}
 	exec("--profile", "sara", "meeting", "schedule", "--at", "2026-01-20T15:00:00Z", "--url", "https://meet.google.com/cli-test-abc", meet.ID)
 
+	// 5f. S6 CLI briefing.
+	if out := exec("--profile", "sara", "briefing"); !strings.Contains(out, "Briefing") {
+		t.Fatalf("unexpected briefing output: %s", out)
+	}
+
 	// 6. Advance controllable clock via CLI.
 	clockOut := exec("--profile", "admin", "clock", "advance", "24h")
 	if !strings.Contains(clockOut, "2026-01-16T10:00:00Z") {

@@ -2,14 +2,11 @@ package scenarios_test
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"net/http"
 	"testing"
 	"time"
 
-	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
-	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/videos"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/testkit"
 )
 
@@ -161,12 +158,26 @@ func TestS6_VideoFeedback(t *testing.T) {
 		t.Fatalf("R-V6 expected thread status=answered with 2 comments, got %+v", answered)
 	}
 
-	// Advance clock 181 days -> video retention deletes the objects; thread & comments remain (R-V7).
+	// Advance clock 181 days -> POST /internal/tick deletes the videos; thread & comments remain (R-V7, R-T1).
 	api.Clock.Advance(181 * 24 * time.Hour)
-	vidSvc := videos.NewService(api.Pool, api.Clock, api.Storage, events.NewDispatcher(api.Pool, api.Notifier, nil))
-	deletedCount, err := vidSvc.DeleteExpiredVideos(context.Background())
-	if err != nil || deletedCount != 2 {
-		t.Fatalf("R-V7 DeleteExpiredVideos = (%d, %v), want 2", deletedCount, err)
+	tickResp := api.Tick()
+	if tickResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /internal/tick: %d (%s)", tickResp.StatusCode, string(tickResp.Body))
+	}
+	var tickRes struct {
+		VideosDeleted int `json:"videos_deleted"`
+	}
+	tickResp.DecodeJSON(t, &tickRes)
+	if tickRes.VideosDeleted != 2 {
+		t.Fatalf("R-V7 expected tick to delete 2 expired videos, got %d", tickRes.VideosDeleted)
+	}
+	// Running tick a second time deletes 0 (R-T2).
+	var tickRes2 struct {
+		VideosDeleted int `json:"videos_deleted"`
+	}
+	api.Tick().DecodeJSON(t, &tickRes2)
+	if tickRes2.VideosDeleted != 0 {
+		t.Fatalf("R-T2 expected 0 deleted on second tick, got %d", tickRes2.VideosDeleted)
 	}
 	if resp := api.DoAs(sara, http.MethodGet, "/v1/videos/"+vid1+"/download", nil); resp.StatusCode != http.StatusGone {
 		t.Fatalf("R-V7 expected 410 for deleted video download, got %d", resp.StatusCode)

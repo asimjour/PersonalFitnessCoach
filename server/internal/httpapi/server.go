@@ -14,6 +14,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/briefing"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
@@ -47,6 +48,7 @@ type Dependencies struct {
 	Logger            *slog.Logger
 	Version           string
 	PublicURL         string
+	TickSecret        string
 }
 
 // NewRouter constructs the Chi HTTP router with middleware and S0/S1 routes.
@@ -103,6 +105,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	messagesSvc := messages.NewService(deps.Pool, clk, dispatcher)
 	videosSvc := videos.NewService(deps.Pool, clk, store, dispatcher)
 	meetingsSvc := meetings.NewService(deps.Pool, clk, dispatcher)
+	briefingSvc := briefing.NewService(deps.Pool, clk, videosSvc, dispatcher)
 
 	draftsSvc := drafts.NewService(deps.Pool, clk, dispatcher)
 	draftsSvc.RegisterPublisher(db.DraftKindSessionCreate, plansSvc.PublishCreateSessionDraftTx)
@@ -128,6 +131,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		messages:    messagesSvc,
 		videos:      videosSvc,
 		meetings:    meetingsSvc,
+		briefing:    briefingSvc,
+		tickSecret:  deps.TickSecret,
 	}
 
 	r.Get("/healthz", h.healthz)
@@ -138,6 +143,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	if deps.LocalStorage != nil {
 		r.Handle("/dev-storage/*", deps.LocalStorage.Handler())
 	}
+
+	// Internal scheduled tick endpoint (Cloud Scheduler -> POST /internal/tick with X-Tick-Secret).
+	r.Post("/internal/tick", h.runInternalTick)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(maxBodyLimit(MaxBodyBytes))
@@ -170,6 +178,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Coaches, matching, invitations & links
 		r.Get("/coaches", h.listCoaches)
 		r.Patch("/coach/profile", h.patchCoachProfile)
+		r.Get("/coach/briefing", h.getCoachBriefing)
 		r.Get("/clients", h.listClients)
 		r.Get("/links/{link_id}", h.getLink)
 		r.Post("/invitations", h.createInvitation)
@@ -255,6 +264,8 @@ type handlers struct {
 	messages    *messages.Service
 	videos      *videos.Service
 	meetings    *meetings.Service
+	briefing    *briefing.Service
+	tickSecret  string
 }
 
 type healthResponse struct {

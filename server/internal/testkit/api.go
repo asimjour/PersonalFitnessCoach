@@ -41,14 +41,15 @@ type TestActor struct {
 // API wraps a live httptest server backed by a fresh Postgres database, fake clock,
 // dev authentication, and an OpenAPI response validator.
 type API struct {
-	T        *testing.T
-	Pool     *pgxpool.Pool
-	Clock    *clock.Fake
-	Notifier *notify.Recorder
-	Storage  *storage.Local
-	Server   *httptest.Server
-	Client   *http.Client
-	Router   routers.Router
+	T          *testing.T
+	Pool       *pgxpool.Pool
+	Clock      *clock.Fake
+	Notifier   *notify.Recorder
+	Storage    *storage.Local
+	TickSecret string
+	Server     *httptest.Server
+	Client     *http.Client
+	Router     routers.Router
 
 	admin *TestActor
 }
@@ -99,6 +100,7 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 	if err != nil {
 		t.Fatalf("create local storage for test api: %v", err)
 	}
+	const testTickSecret = "test-tick-secret"
 	authenticator := auth.NewAuthenticator(pool, clk, auth.DevVerifier{}, []string{"admin@example.com"})
 	handler := httpapi.NewRouter(httpapi.Dependencies{
 		Pool:              pool,
@@ -111,11 +113,13 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 		Logger:            logger,
 		Version:           "test",
 		PublicURL:         "https://spotter.test",
+		TickSecret:        testTickSecret,
 	})
 	api := NewAPIWithHandler(t, pool, fakeClk, handler)
 	localStore.SetBaseURL(api.Server.URL)
 	api.Notifier = recorder
 	api.Storage = localStore
+	api.TickSecret = testTickSecret
 	return api
 }
 
@@ -355,6 +359,12 @@ func (a *API) DoWithToken(token, method, path string, body any) *Response {
 func (a *API) DoRaw(method, path string, body any) *Response {
 	a.T.Helper()
 	return a.do(method, path, "", nil, body, false)
+}
+
+// Tick invokes POST /internal/tick with the test harness's X-Tick-Secret and validates against OpenAPI.
+func (a *API) Tick() *Response {
+	a.T.Helper()
+	return a.do(http.MethodPost, "/internal/tick", "", map[string]string{"X-Tick-Secret": a.TickSecret}, nil, true)
 }
 
 func (a *API) do(method, path, bearerToken string, headers map[string]string, body any, validate bool) *Response {

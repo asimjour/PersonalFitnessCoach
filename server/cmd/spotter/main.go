@@ -106,6 +106,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdSay(rest[1:], opts, stdout, stderr)
 	case "meeting":
 		return cmdMeeting(rest[1:], opts, stdout, stderr)
+	case "briefing":
+		return cmdBriefing(rest[1:], opts, stdout, stderr)
 	case "admin":
 		return cmdAdmin(rest[1:], opts, stdout, stderr)
 	default:
@@ -116,7 +118,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: spotter [--profile NAME] [--api URL] [--json] <command> [args]")
-	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, sessions, session-create, log, skip, checkin, profile, drafts, approve, reject, escalations, upload, thread, comment, messages, say, meeting, events, clock, admin")
+	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, sessions, session-create, log, skip, checkin, profile, drafts, approve, reject, escalations, upload, thread, comment, messages, say, meeting, briefing, events, clock, admin")
 }
 
 func configPath() (string, error) {

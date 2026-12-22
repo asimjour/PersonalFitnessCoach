@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Spotter 24/7 API
-  version: 0.6.0
+  version: 0.7.0
   description: Server API for the Spotter 24/7 coaching platform.
 servers:
   - url: http://localhost:8080
@@ -2043,6 +2043,50 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /internal/tick:
+    post:
+      summary: Run scheduled idempotent tick jobs (Cloud Scheduler) (R-T1, R-T2)
+      operationId: runInternalTick
+      parameters:
+        - name: X-Tick-Secret
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tick job execution counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TickResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/coach/briefing:
+    get:
+      summary: Get prioritized daily coaching briefing (R-B1, R-B2)
+      operationId: getCoachBriefing
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: since
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Daily coaching briefing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Briefing"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
 components:
   securitySchemes:
@@ -3326,3 +3370,54 @@ components:
             $ref: "#/components/schemas/Meeting"
         next_cursor:
           type: ["string", "null"]
+    TickResult:
+      type: object
+      additionalProperties: false
+      required: [sessions_revealed, clients_inactive, videos_deleted, briefings_ready]
+      properties:
+        sessions_revealed:
+          type: integer
+        clients_inactive:
+          type: integer
+        videos_deleted:
+          type: integer
+        briefings_ready:
+          type: integer
+    BriefingItem:
+      type: object
+      additionalProperties: false
+      required: [kind, link_id, client_name, subject_id, summary, occurred_at]
+      properties:
+        kind:
+          type: string
+          enum: [escalation, pain_checkin, waiting_video_thread, waiting_message, pending_draft, low_queue, inactive_client]
+        link_id:
+          type: string
+        client_name:
+          type: string
+        subject_id:
+          type: string
+        summary:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+    Briefing:
+      type: object
+      additionalProperties: false
+      required: [generated_at, since, items, event_counts]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        since:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BriefingItem"
+        event_counts:
+          type: object
+          additionalProperties:
+            type: integer

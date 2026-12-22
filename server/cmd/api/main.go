@@ -97,6 +97,7 @@ func run(logger *slog.Logger) error {
 		Logger:            logger,
 		Version:           cfg.Version,
 		PublicURL:         cfg.PublicURL,
+		TickSecret:        cfg.TickSecret,
 	})
 
 	srv := &http.Server{
