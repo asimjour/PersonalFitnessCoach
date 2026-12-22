@@ -7,7 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 )
 
 func requestIDHeader(next http.Handler) http.Handler {
@@ -64,6 +66,34 @@ func maxBodyLimit(limit int64) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// auditAdmin emits a structured audit log entry for every request under /v1/admin (Milestone S7).
+func auditAdmin(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(ww, r)
+			status := ww.Status()
+			if status == 0 {
+				status = http.StatusOK
+			}
+			actorID := ""
+			actorEmail := ""
+			if caller, ok := auth.ActorFromContext(r.Context()); ok {
+				actorID = db.UUIDString(caller.ID)
+				actorEmail = caller.Email
+			}
+			logger.Info("admin_audit",
+				"request_id", middleware.GetReqID(r.Context()),
+				"actor_id", actorID,
+				"actor_email", actorEmail,
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", status,
+			)
 		})
 	}
 }

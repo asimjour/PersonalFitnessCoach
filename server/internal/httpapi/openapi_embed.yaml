@@ -1,0 +1,3448 @@
+openapi: 3.1.0
+info:
+  title: Spotter 24/7 API
+  version: 1.0.0
+  description: Server API for the Spotter 24/7 coaching platform.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      operationId: getHealthz
+      responses:
+        "200":
+          description: Server and database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /health:
+    get:
+      summary: Health check (Cloud Run alias for /healthz)
+      operationId: getHealth
+      responses:
+        "200":
+          description: Server and database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time:
+    get:
+      summary: Current server time
+      operationId: getTime
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current UTC timestamp from the server clock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/admin/clock/advance:
+    post:
+      summary: Advance controllable server clock (admin, local/dev only)
+      operationId: adminAdvanceClock
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seconds]
+              properties:
+                seconds:
+                  type: integer
+                  minimum: 1
+      responses:
+        "200":
+          description: New clock time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/me:
+    get:
+      summary: Get current authenticated actor, active link, and coach profile
+      operationId: getMe
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Actor details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      summary: Update current human actor profile settings
+      operationId: patchMe
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name:
+                  type: string
+                unit_pref:
+                  type: string
+                  enum: [kg, lb]
+                timezone:
+                  type: string
+      responses:
+        "200":
+          description: Updated actor details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/devices:
+    post:
+      summary: Register or update a push notification token
+      operationId: postDevice
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fcm_token, platform]
+              properties:
+                fcm_token:
+                  type: string
+                platform:
+                  type: string
+                  enum: [android, ios, web]
+      responses:
+        "204":
+          description: Device registered
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/devices/{fcm_token}:
+    delete:
+      summary: Remove a registered push notification token
+      operationId: deleteDevice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fcm_token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Device removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/admin/agents:
+    post:
+      summary: Create an agent actor and issue its initial API key
+      operationId: adminCreateAgent
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name, role]
+              properties:
+                display_name:
+                  type: string
+                role:
+                  type: string
+                  enum: [coach, none]
+                bio:
+                  type: string
+                specialties:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "201":
+          description: Created agent and initial API key (shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAgentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/admin/agents/{id}/keys:
+    post:
+      summary: Issue an additional API key for an agent
+      operationId: adminIssueKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                label:
+                  type: string
+      responses:
+        "201":
+          description: Created API key (shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/keys/{key_id}:
+    delete:
+      summary: Revoke an agent API key
+      operationId: adminRevokeKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: API key revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/actors/{id}/role:
+    post:
+      summary: Set an actor's role
+      operationId: adminSetActorRole
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [client, coach, admin]
+      responses:
+        "200":
+          description: Updated actor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Actor"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/admin/coaches/{id}/supervisor:
+    put:
+      summary: Assign a human supervisor to an AI coach
+      operationId: adminSetCoachSupervisor
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [supervisor_id]
+              properties:
+                supervisor_id:
+                  type: string
+      responses:
+        "200":
+          description: Updated coach profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/assistants:
+    post:
+      summary: Link an assistant agent to a human coach
+      operationId: adminLinkAssistant
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assistant_id, coach_id]
+              properties:
+                assistant_id:
+                  type: string
+                coach_id:
+                  type: string
+      responses:
+        "201":
+          description: Assistant linked to coach
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [assistant_id, coach_id]
+                properties:
+                  assistant_id:
+                    type: string
+                  coach_id:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/admin/assistants/{assistant_id}/{coach_id}:
+    delete:
+      summary: Unlink an assistant agent from a human coach
+      operationId: adminUnlinkAssistant
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: assistant_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: coach_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Assistant unlinked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/actors:
+    get:
+      summary: List actors (admin only)
+      operationId: adminListActors
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated actors list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActorListPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/coaches:
+    get:
+      summary: List coaches available for new clients
+      operationId: listCoaches
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated list of eligible coaches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachCardPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/me/coach:
+    post:
+      summary: Pick a coach or request auto-assignment
+      operationId: postMeCoach
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                coach_id:
+                  type: string
+                auto:
+                  type: boolean
+      responses:
+        "200":
+          description: Active coaching link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/coach/profile:
+    patch:
+      summary: Update calling coach's profile
+      operationId: patchCoachProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                bio:
+                  type: string
+                specialties:
+                  type: array
+                  items:
+                    type: string
+                accepting_clients:
+                  type: boolean
+                max_clients:
+                  type: integer
+      responses:
+        "200":
+          description: Updated coach profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/clients:
+    get:
+      summary: List active clients visible to a coach, assistant, or supervisor
+      operationId: listClients
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated list of active client summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSummaryPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/links/{link_id}:
+    get:
+      summary: Get a coaching link
+      operationId: getLink
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Coaching link details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/invitations:
+    post:
+      summary: Create a single-use 14-day coach invitation
+      operationId: createInvitation
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Created invitation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      summary: List invitations created by the calling coach
+      operationId: listInvitations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated invitations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/invitations/{token}:
+    get:
+      summary: Inspect an invitation token
+      operationId: getInvitation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Invitation details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/invitations/{token}/accept:
+    post:
+      summary: Accept a coach invitation
+      operationId: acceptInvitation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active coaching link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Expired"
+  /v1/exercises:
+    get:
+      summary: List shared exercises (plus calling coach's custom exercises)
+      operationId: listExercises
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated exercise list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExercisePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Create a coach-owned custom exercise
+      operationId: createExercise
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                muscle_group:
+                  type: string
+                equipment:
+                  type: string
+      responses:
+        "201":
+          description: Created exercise
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exercise"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/events:
+    get:
+      summary: Read visible committed events in commit-safe (txid, id) order
+      operationId: listEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: types
+          in: query
+          schema:
+            type: string
+        - name: link_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Commit-safe event feed page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventFeedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/me/sessions:
+    get:
+      summary: List client's visible queued sessions and next reveal time
+      operationId: getMySessions
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Visible sessions and next reveal time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySessionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/links/{link_id}/sessions:
+    get:
+      summary: List all sessions for a coaching link (coach side)
+      operationId: listLinkSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, completed, skipped]
+      responses:
+        "200":
+          description: Sessions with visibility state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Create a queued session in a client's plan
+      operationId: createSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          description: Created session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/sessions/order:
+    put:
+      summary: Reorder queued sessions on a link
+      operationId: reorderSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [session_ids]
+              properties:
+                session_ids:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Reordered queued sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/sessions/{id}:
+    get:
+      summary: Get one session
+      operationId: getSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Edit a queued session
+      operationId: patchSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSessionRequest"
+      responses:
+        "200":
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      summary: Delete a queued session
+      operationId: deleteSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Session deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/sessions/{id}/copy:
+    post:
+      summary: Copy a session to the end of a target link's queue
+      operationId: copySession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [link_id]
+              properties:
+                link_id:
+                  type: string
+      responses:
+        "201":
+          description: Copied session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/sessions/{id}/log:
+    post:
+      summary: Complete a visible session with set logs (idempotent by device id)
+      operationId: logSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogSessionRequest"
+      responses:
+        "201":
+          description: Created session log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionLog"
+        "200":
+          description: Idempotent replay of existing session log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionLog"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/sessions/{id}/skip:
+    post:
+      summary: Skip a visible session
+      operationId: skipSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Skipped session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/session-logs/{id}/check-in:
+    post:
+      summary: Submit a post-session check-in (idempotent by device id)
+      operationId: submitCheckIn
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckInRequest"
+      responses:
+        "201":
+          description: Created check-in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckIn"
+        "200":
+          description: Idempotent replay of existing check-in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/history:
+    get:
+      summary: List completed workout history newest first
+      operationId: listLinkHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated workout history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/progress:
+    get:
+      summary: Compute daily metrics and all-time PRs for one exercise
+      operationId: getLinkProgress
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: exercise_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Exercise progress report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/profile:
+    get:
+      summary: Get latest version of client profile (version 0 if none)
+      operationId: getLinkProfile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Latest client profile version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileVersion"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Append a new client profile version (optimistic locking via base_version)
+      operationId: patchLinkProfile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchProfileRequest"
+      responses:
+        "200":
+          description: Newly created profile version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileVersion"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/profile/versions:
+    get:
+      summary: List client profile version history (coach side)
+      operationId: listLinkProfileVersions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated profile version history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileVersionPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/drafts:
+    get:
+      summary: List assistant drafts visible to the caller
+      operationId: listDrafts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected, superseded]
+        - name: link_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated drafts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/drafts/{id}/approve:
+    post:
+      summary: Approve (optionally with edits) a pending draft as the human coach
+      operationId: approveDraft
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                payload:
+                  type: object
+      responses:
+        "200":
+          description: Approved draft and published content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftApproveResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/drafts/{id}/reject:
+    post:
+      summary: Reject a pending draft without publishing
+      operationId: rejectDraft
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Rejected draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/escalations:
+    post:
+      summary: Open an escalation on a link (coach side)
+      operationId: createEscalation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEscalationRequest"
+      responses:
+        "201":
+          description: Opened escalation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Escalation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/escalations:
+    get:
+      summary: List escalations visible to the caller (coach side or admin)
+      operationId: listEscalations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, acknowledged, resolved]
+        - name: link_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated escalations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/escalations/{id}:
+    patch:
+      summary: Acknowledge or resolve an escalation (assignee or admin)
+      operationId: updateEscalation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEscalationRequest"
+      responses:
+        "200":
+          description: Updated escalation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Escalation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/videos:
+    post:
+      summary: Register a pending video upload and get a signed upload URL (R-V1)
+      operationId: createVideoUpload
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVideoRequest"
+      responses:
+        "201":
+          description: Created pending video and signed upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateVideoUploadResponse"
+        "200":
+          description: Idempotent replay of existing pending video
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateVideoUploadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/videos/{id}/complete:
+    post:
+      summary: Verify uploaded video object and mark ready (R-V2)
+      operationId: completeVideoUpload
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Video marked ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Video"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/videos/{id}/download:
+    get:
+      summary: Get a 15-minute signed download URL for a ready video (R-V4)
+      operationId: getVideoDownload
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Signed download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignedDownload"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Expired"
+  /v1/links/{link_id}/video-threads:
+    post:
+      summary: Open a video feedback thread (1..5 videos, idempotent) (R-V3)
+      operationId: createVideoThread
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVideoThreadRequest"
+      responses:
+        "201":
+          description: Created video thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "200":
+          description: Idempotent replay of existing video thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      summary: List video threads for a link
+      operationId: listVideoThreads
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, answered, closed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated video threads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThreadPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/video-threads/{id}:
+    get:
+      summary: Get one video thread with videos and comments
+      operationId: getVideoThread
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Video thread details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/video-threads/{id}/comments:
+    post:
+      summary: Post a comment on a video thread (assistant writes become drafts) (R-V5, R-V6)
+      operationId: postVideoComment
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostVideoCommentRequest"
+      responses:
+        "201":
+          description: Created video comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoComment"
+        "200":
+          description: Idempotent replay of existing comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoComment"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/video-threads/{id}/close:
+    post:
+      summary: Close a video thread
+      operationId: closeVideoThread
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Closed video thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/messages:
+    get:
+      summary: List conversation messages newest first (R-C1)
+      operationId: listMessages
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Post a message in the link conversation (assistant writes become drafts) (R-C2)
+      operationId: postMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostMessageRequest"
+      responses:
+        "201":
+          description: Created message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "200":
+          description: Idempotent replay of existing message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/meetings:
+    post:
+      summary: Request a meeting (client; opens supervisor escalation for AI coach links) (R-MT1)
+      operationId: requestMeeting
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestMeetingRequest"
+      responses:
+        "201":
+          description: Requested meeting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meeting"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: List meetings for a link
+      operationId: listMeetings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated meetings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/meetings/{id}:
+    patch:
+      summary: Schedule, decline, or cancel a meeting (human coach, supervisor, or admin) (R-MT2)
+      operationId: updateMeeting
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeetingRequest"
+      responses:
+        "200":
+          description: Updated meeting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meeting"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /internal/tick:
+    post:
+      summary: Run scheduled idempotent tick jobs (Cloud Scheduler) (R-T1, R-T2)
+      operationId: runInternalTick
+      parameters:
+        - name: X-Tick-Secret
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tick job execution counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TickResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/coach/briefing:
+    get:
+      summary: Get prioritized daily coaching briefing (R-B1, R-B2)
+      operationId: getCoachBriefing
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: since
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Daily coaching briefing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Briefing"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/openapi.yaml:
+    get:
+      summary: Download the complete OpenAPI 3.1 specification YAML
+      operationId: getOpenAPISpec
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: OpenAPI 3.1 YAML document
+          content:
+            application/yaml:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    BadRequest:
+      description: Validation or malformed request error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, or revoked credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Caller role or relation cannot perform this action
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource does not exist or caller has no access
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: State or uniqueness conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Expired:
+      description: Resource or invitation expired
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: Per-actor rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - bad_request
+            - unauthenticated
+            - forbidden
+            - not_found
+            - conflict
+            - expired
+            - too_large
+            - rate_limited
+            - internal
+        message:
+          type: string
+        request_id:
+          type: string
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+    TimeResponse:
+      type: object
+      additionalProperties: false
+      required: [now]
+      properties:
+        now:
+          type: string
+          format: date-time
+    Actor:
+      type: object
+      additionalProperties: false
+      required: [id, kind, role, display_name, email, photo_url, unit_pref, timezone, last_active_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        role:
+          type: string
+          enum: [client, coach, admin, none]
+        display_name:
+          type: string
+        email:
+          type: string
+        photo_url:
+          type: string
+        unit_pref:
+          type: string
+          enum: [kg, lb]
+        timezone:
+          type: string
+        last_active_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    CoachProfile:
+      type: object
+      additionalProperties: false
+      required: [actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id]
+      properties:
+        actor_id:
+          type: string
+          format: uuid
+        bio:
+          type: string
+        specialties:
+          type: array
+          items:
+            type: string
+        accepting_clients:
+          type: boolean
+        max_clients:
+          type: integer
+        supervisor_id:
+          type: ["string", "null"]
+          format: uuid
+    Link:
+      type: object
+      additionalProperties: false
+      required: [id, coach, client, status, source, started_at, ended_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        coach:
+          $ref: "#/components/schemas/Actor"
+        client:
+          $ref: "#/components/schemas/Actor"
+        status:
+          type: string
+          enum: [active, ended]
+        source:
+          type: string
+          enum: [picked, assigned, invited, admin]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: ["string", "null"]
+          format: date-time
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [actor]
+      properties:
+        actor:
+          $ref: "#/components/schemas/Actor"
+        link:
+          $ref: "#/components/schemas/Link"
+        coach_profile:
+          $ref: "#/components/schemas/CoachProfile"
+    CreatedAPIKey:
+      type: object
+      additionalProperties: false
+      required: [id, prefix, key]
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+        key:
+          type: string
+    CreatedAgentResponse:
+      type: object
+      additionalProperties: false
+      required: [actor, api_key]
+      properties:
+        actor:
+          $ref: "#/components/schemas/Actor"
+        api_key:
+          $ref: "#/components/schemas/CreatedAPIKey"
+    ActorListPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Actor"
+        next_cursor:
+          type: ["string", "null"]
+    CoachCard:
+      type: object
+      additionalProperties: false
+      required: [id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        display_name:
+          type: string
+        photo_url:
+          type: string
+        bio:
+          type: string
+        specialties:
+          type: array
+          items:
+            type: string
+        active_clients:
+          type: integer
+        max_clients:
+          type: integer
+    CoachCardPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoachCard"
+        next_cursor:
+          type: ["string", "null"]
+    ClientSummary:
+      type: object
+      additionalProperties: false
+      required: [link_id, client, started_at, last_active_at, visible_count, hidden_count, last_check_in]
+      properties:
+        link_id:
+          type: string
+          format: uuid
+        client:
+          $ref: "#/components/schemas/Actor"
+        started_at:
+          type: string
+          format: date-time
+        last_active_at:
+          type: ["string", "null"]
+          format: date-time
+        visible_count:
+          type: integer
+        hidden_count:
+          type: integer
+        last_check_in:
+          type: ["object", "null"]
+    ClientSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientSummary"
+        next_cursor:
+          type: ["string", "null"]
+    Invitation:
+      type: object
+      additionalProperties: false
+      required: [id, token, url, expires_at, used_by, used_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        token:
+          type: string
+        url:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        used_by:
+          type: ["string", "null"]
+          format: uuid
+        used_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    InvitationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+        next_cursor:
+          type: ["string", "null"]
+    InvitationDetail:
+      type: object
+      additionalProperties: false
+      required: [coach, expires_at, expired, used]
+      properties:
+        coach:
+          $ref: "#/components/schemas/CoachCard"
+        expires_at:
+          type: string
+          format: date-time
+        expired:
+          type: boolean
+        used:
+          type: boolean
+    Exercise:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, muscle_group, equipment, owner_coach_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        muscle_group:
+          type: string
+        equipment:
+          type: string
+        owner_coach_id:
+          type: ["string", "null"]
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    ExercisePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exercise"
+        next_cursor:
+          type: ["string", "null"]
+    EventActor:
+      type: object
+      additionalProperties: false
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+    EventSubject:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          type: string
+        id:
+          type: ["string", "null"]
+          format: uuid
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, type, occurred_at, link_id, actor, subject, payload]
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        link_id:
+          type: ["string", "null"]
+          format: uuid
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/EventActor"
+            - type: "null"
+        subject:
+          $ref: "#/components/schemas/EventSubject"
+        payload:
+          type: object
+          additionalProperties: true
+    EventFeedResponse:
+      type: object
+      additionalProperties: false
+      required: [events, next_cursor]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+        next_cursor:
+          type: string
+    ProvenanceAuthor:
+      type: object
+      additionalProperties: false
+      required: [id, display_name, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
+    ProvenanceApprover:
+      type: object
+      additionalProperties: false
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+    Provenance:
+      type: object
+      additionalProperties: false
+      required: [author, ai_involved, approved_by, edited_before_approval, label]
+      properties:
+        author:
+          oneOf:
+            - $ref: "#/components/schemas/ProvenanceAuthor"
+            - type: "null"
+        ai_involved:
+          type: boolean
+        approved_by:
+          oneOf:
+            - $ref: "#/components/schemas/ProvenanceApprover"
+            - type: "null"
+        edited_before_approval:
+          type: boolean
+        label:
+          type: string
+    ExerciseRef:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    PlanExercise:
+      type: object
+      additionalProperties: false
+      required: [id, exercise, position, target_sets, target_reps, target_weight_kg, rest_seconds, notes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        exercise:
+          $ref: "#/components/schemas/ExerciseRef"
+        position:
+          type: integer
+        target_sets:
+          type: integer
+        target_reps:
+          type: string
+        target_weight_kg:
+          type: ["number", "null"]
+        rest_seconds:
+          type: ["integer", "null"]
+        notes:
+          type: string
+    PlanExerciseInput:
+      type: object
+      additionalProperties: false
+      required: [exercise_id, target_sets, target_reps]
+      properties:
+        exercise_id:
+          type: string
+        target_sets:
+          type: integer
+        target_reps:
+          type: string
+        target_weight_kg:
+          type: ["number", "null"]
+        rest_seconds:
+          type: ["integer", "null"]
+        notes:
+          type: string
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+        notes:
+          type: string
+        position:
+          type: integer
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanExerciseInput"
+    UpdateSessionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        notes:
+          type: string
+        position:
+          type: integer
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanExerciseInput"
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, position, title, notes, status, visible_from, completed_at, exercises, provenance]
+      properties:
+        id:
+          type: string
+          format: uuid
+        link_id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+        title:
+          type: string
+        notes:
+          type: string
+        status:
+          type: string
+          enum: [queued, completed, skipped]
+        visible_from:
+          type: ["string", "null"]
+          format: date-time
+        visibility:
+          type: ["string", "null"]
+          enum: [visible, scheduled, hidden, null]
+        completed_at:
+          type: ["string", "null"]
+          format: date-time
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanExercise"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+    MySessionsResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions, next_reveal_at]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+        next_reveal_at:
+          type: ["string", "null"]
+          format: date-time
+    SessionList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+    SetLogInput:
+      type: object
+      additionalProperties: false
+      required: [id, exercise_id, set_number]
+      properties:
+        id:
+          type: string
+        exercise_id:
+          type: string
+        set_number:
+          type: integer
+        reps:
+          type: ["integer", "null"]
+        weight_kg:
+          type: ["number", "null"]
+        duration_seconds:
+          type: ["integer", "null"]
+        rpe:
+          type: ["number", "null"]
+    LogSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [id, completed_at]
+      properties:
+        id:
+          type: string
+        started_at:
+          type: ["string", "null"]
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        notes:
+          type: string
+        sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SetLogInput"
+    SetLog:
+      type: object
+      additionalProperties: false
+      required: [id, session_log_id, exercise_id, set_number, reps, weight_kg, duration_seconds, rpe]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_log_id:
+          type: string
+          format: uuid
+        exercise_id:
+          type: string
+          format: uuid
+        set_number:
+          type: integer
+        reps:
+          type: ["integer", "null"]
+        weight_kg:
+          type: ["number", "null"]
+        duration_seconds:
+          type: ["integer", "null"]
+        rpe:
+          type: ["number", "null"]
+    SessionLog:
+      type: object
+      additionalProperties: false
+      required: [id, session_id, client_id, started_at, completed_at, notes, sets, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        client_id:
+          type: string
+          format: uuid
+        started_at:
+          type: ["string", "null"]
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        notes:
+          type: string
+        sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SetLog"
+        created_at:
+          type: string
+          format: date-time
+    CheckInRequest:
+      type: object
+      additionalProperties: false
+      required: [id, effort, feeling, pain]
+      properties:
+        id:
+          type: string
+        effort:
+          type: integer
+        feeling:
+          type: integer
+        pain:
+          type: boolean
+        pain_areas:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+    CheckIn:
+      type: object
+      additionalProperties: false
+      required: [id, session_log_id, effort, feeling, pain, pain_areas, note, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_log_id:
+          type: string
+          format: uuid
+        effort:
+          type: integer
+        feeling:
+          type: integer
+        pain:
+          type: boolean
+        pain_areas:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    HistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [session, log, sets, check_in]
+      properties:
+        session:
+          $ref: "#/components/schemas/Session"
+        log:
+          $ref: "#/components/schemas/SessionLog"
+        sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SetLog"
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/CheckIn"
+            - type: "null"
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+        next_cursor:
+          type: ["string", "null"]
+    DailyProgress:
+      type: object
+      additionalProperties: false
+      required: [date, best_weight_kg, best_estimated_1rm_kg, total_volume_kg]
+      properties:
+        date:
+          type: string
+        best_weight_kg:
+          type: ["number", "null"]
+        best_estimated_1rm_kg:
+          type: ["number", "null"]
+        total_volume_kg:
+          type: number
+    WeightRecord:
+      type: object
+      additionalProperties: false
+      required: [weight_kg, reps, date]
+      properties:
+        weight_kg:
+          type: number
+        reps:
+          type: integer
+        date:
+          type: string
+    Estimated1RMRecord:
+      type: object
+      additionalProperties: false
+      required: [estimated_1rm_kg, weight_kg, reps, date]
+      properties:
+        estimated_1rm_kg:
+          type: number
+        weight_kg:
+          type: number
+        reps:
+          type: integer
+        date:
+          type: string
+    RepsAtWeightRecord:
+      type: object
+      additionalProperties: false
+      required: [weight_kg, max_reps, date]
+      properties:
+        weight_kg:
+          type: number
+        max_reps:
+          type: integer
+        date:
+          type: string
+    PersonalRecords:
+      type: object
+      additionalProperties: false
+      required: [heaviest_weight, best_estimated_1rm, most_reps_by_weight]
+      properties:
+        heaviest_weight:
+          oneOf:
+            - $ref: "#/components/schemas/WeightRecord"
+            - type: "null"
+        best_estimated_1rm:
+          oneOf:
+            - $ref: "#/components/schemas/Estimated1RMRecord"
+            - type: "null"
+        most_reps_by_weight:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepsAtWeightRecord"
+    ProgressReport:
+      type: object
+      additionalProperties: false
+      required: [exercise_id, days, records]
+      properties:
+        exercise_id:
+          type: string
+          format: uuid
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyProgress"
+        records:
+          $ref: "#/components/schemas/PersonalRecords"
+    PatchProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [base_version]
+      properties:
+        base_version:
+          type: integer
+        goals:
+          type: string
+        injuries:
+          type: string
+        equipment:
+          type: string
+        schedule:
+          type: string
+        preferences:
+          type: string
+        summary:
+          type: string
+    ProfileVersion:
+      type: object
+      additionalProperties: false
+      required: [version, goals, injuries, equipment, schedule, preferences, summary, provenance, created_at]
+      properties:
+        version:
+          type: integer
+        goals:
+          type: string
+        injuries:
+          type: string
+        equipment:
+          type: string
+        schedule:
+          type: string
+        preferences:
+          type: string
+        summary:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        created_at:
+          type: string
+          format: date-time
+    ProfileVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProfileVersion"
+        next_cursor:
+          type: ["string", "null"]
+    Draft:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, created_by, kind, target_id, payload, rationale, status, created_at, decided_by, decided_at, published_id]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        created_by:
+          type: string
+        kind:
+          type: string
+          enum: [message, video_comment, session_create, session_update, profile_update]
+        target_id:
+          type: ["string", "null"]
+        payload:
+          type: object
+        rationale:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, superseded]
+        created_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: ["string", "null"]
+        decided_at:
+          type: ["string", "null"]
+          format: date-time
+        published_id:
+          type: ["string", "null"]
+    DraftEnvelope:
+      type: object
+      additionalProperties: false
+      required: [draft]
+      properties:
+        draft:
+          $ref: "#/components/schemas/Draft"
+    DraftPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Draft"
+        next_cursor:
+          type: ["string", "null"]
+    DraftApproveResponse:
+      type: object
+      additionalProperties: false
+      required: [draft, published]
+      properties:
+        draft:
+          $ref: "#/components/schemas/Draft"
+        published:
+          oneOf:
+            - $ref: "#/components/schemas/Session"
+            - $ref: "#/components/schemas/ProfileVersion"
+            - $ref: "#/components/schemas/Message"
+            - $ref: "#/components/schemas/VideoComment"
+    CreateEscalationRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, note]
+      properties:
+        reason:
+          type: string
+          enum: [health, agent_request]
+        note:
+          type: string
+        source_type:
+          type: string
+        source_id:
+          type: string
+    UpdateEscalationRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [acknowledged, resolved]
+        resolution_note:
+          type: string
+    Escalation:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, reason, assignee_id, source_type, source_id, note, status, resolved_by, resolution_note, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        reason:
+          type: string
+          enum: [pain, health, meeting, agent_request]
+        assignee_id:
+          type: string
+        source_type:
+          type: string
+        source_id:
+          type: ["string", "null"]
+        note:
+          type: string
+        status:
+          type: string
+          enum: [open, acknowledged, resolved]
+        resolved_by:
+          type: ["string", "null"]
+        resolution_note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    EscalationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Escalation"
+        next_cursor:
+          type: ["string", "null"]
+    CreateVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [id, content_type, duration_ms, size_bytes]
+      properties:
+        id:
+          type: string
+        content_type:
+          type: string
+        duration_ms:
+          type: integer
+        size_bytes:
+          type: integer
+        session_log_id:
+          type: string
+        exercise_id:
+          type: string
+    SignedUpload:
+      type: object
+      additionalProperties: false
+      required: [url, method, headers, expires_at]
+      properties:
+        url:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+    SignedDownload:
+      type: object
+      additionalProperties: false
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    Video:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, content_type, duration_ms, size_bytes, status, session_log_id, exercise_id, created_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        content_type:
+          type: string
+        duration_ms:
+          type: integer
+        size_bytes:
+          type: integer
+        status:
+          type: string
+          enum: [pending, ready, failed, deleted]
+        session_log_id:
+          type: ["string", "null"]
+        exercise_id:
+          type: ["string", "null"]
+        created_at:
+          type: string
+          format: date-time
+    CreateVideoUploadResponse:
+      type: object
+      additionalProperties: false
+      required: [video, upload]
+      properties:
+        video:
+          $ref: "#/components/schemas/Video"
+        upload:
+          $ref: "#/components/schemas/SignedUpload"
+    CreateVideoThreadRequest:
+      type: object
+      additionalProperties: false
+      required: [id, video_ids]
+      properties:
+        id:
+          type: string
+        video_ids:
+          type: array
+          items:
+            type: string
+        question:
+          type: string
+    PostVideoCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        id:
+          type: string
+        video_id:
+          type: string
+        timestamp_ms:
+          type: integer
+        body:
+          type: string
+    VideoComment:
+      type: object
+      additionalProperties: false
+      required: [id, thread_id, video_id, timestamp_ms, body, provenance, created_at]
+      properties:
+        id:
+          type: string
+        thread_id:
+          type: string
+        video_id:
+          type: ["string", "null"]
+        timestamp_ms:
+          type: ["integer", "null"]
+        body:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        created_at:
+          type: string
+          format: date-time
+    VideoThread:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, question, status, videos, comments, created_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        question:
+          type: string
+        status:
+          type: string
+          enum: [open, answered, closed]
+        videos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Video"
+        comments:
+          type: array
+          items:
+            $ref: "#/components/schemas/VideoComment"
+        created_at:
+          type: string
+          format: date-time
+    VideoThreadPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/VideoThread"
+        next_cursor:
+          type: ["string", "null"]
+    PostMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        id:
+          type: string
+        body:
+          type: string
+    Message:
+      type: object
+      additionalProperties: false
+      required: [id, kind, body, ref_id, provenance, created_at]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [text, video_thread, meeting, system]
+        body:
+          type: string
+        ref_id:
+          type: ["string", "null"]
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        created_at:
+          type: string
+          format: date-time
+    MessagePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        next_cursor:
+          type: ["string", "null"]
+    RequestMeetingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+        preferred_times:
+          type: string
+    UpdateMeetingRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [schedule, decline, cancel]
+        scheduled_at:
+          type: string
+          format: date-time
+        meet_url:
+          type: string
+        note:
+          type: string
+    Meeting:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, requested_by, note, preferred_times, status, scheduled_at, meet_url, handled_by, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        requested_by:
+          type: string
+        note:
+          type: string
+        preferred_times:
+          type: string
+        status:
+          type: string
+          enum: [requested, scheduled, declined, cancelled, done]
+        scheduled_at:
+          type: ["string", "null"]
+          format: date-time
+        meet_url:
+          type: ["string", "null"]
+        handled_by:
+          type: ["string", "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    MeetingPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Meeting"
+        next_cursor:
+          type: ["string", "null"]
+    TickResult:
+      type: object
+      additionalProperties: false
+      required: [sessions_revealed, clients_inactive, videos_deleted, briefings_ready]
+      properties:
+        sessions_revealed:
+          type: integer
+        clients_inactive:
+          type: integer
+        videos_deleted:
+          type: integer
+        briefings_ready:
+          type: integer
+    BriefingItem:
+      type: object
+      additionalProperties: false
+      required: [kind, link_id, client_name, subject_id, summary, occurred_at]
+      properties:
+        kind:
+          type: string
+          enum: [escalation, pain_checkin, waiting_video_thread, waiting_message, pending_draft, low_queue, inactive_client]
+        link_id:
+          type: string
+        client_name:
+          type: string
+        subject_id:
+          type: string
+        summary:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+    Briefing:
+      type: object
+      additionalProperties: false
+      required: [generated_at, since, items, event_counts]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        since:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BriefingItem"
+        event_counts:
+          type: object
+          additionalProperties:
+            type: integer

@@ -114,6 +114,7 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 		Version:           "test",
 		PublicURL:         "https://spotter.test",
 		TickSecret:        testTickSecret,
+		RateLimitBurst:    10000,
 	})
 	api := NewAPIWithHandler(t, pool, fakeClk, handler)
 	localStore.SetBaseURL(api.Server.URL)

@@ -33,8 +33,9 @@ const MaxBodyBytes int64 = 1 << 20
 
 // ErrorBody represents the standard API error payload.
 type ErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // ErrorResponse wraps ErrorBody under the top-level "error" key.
@@ -49,12 +50,13 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// WriteError writes a standardized JSON error response.
+// WriteError writes a standardized JSON error response including the request_id if present.
 func WriteError(w http.ResponseWriter, status int, code, message string) {
 	WriteJSON(w, status, ErrorResponse{
 		Error: ErrorBody{
-			Code:    code,
-			Message: message,
+			Code:      code,
+			Message:   message,
+			RequestID: w.Header().Get("X-Request-Id"),
 		},
 	})
 }

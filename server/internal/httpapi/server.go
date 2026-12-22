@@ -49,6 +49,8 @@ type Dependencies struct {
 	Version           string
 	PublicURL         string
 	TickSecret        string
+	RateLimitRPS      float64
+	RateLimitBurst    int
 }
 
 // NewRouter constructs the Chi HTTP router with middleware and S0/S1 routes.
@@ -147,12 +149,16 @@ func NewRouter(deps Dependencies) http.Handler {
 	// Internal scheduled tick endpoint (Cloud Scheduler -> POST /internal/tick with X-Tick-Secret).
 	r.Post("/internal/tick", h.runInternalTick)
 
+	limiter := newActorRateLimiter(deps.RateLimitRPS, deps.RateLimitBurst, clk)
+
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(maxBodyLimit(MaxBodyBytes))
 		r.Use(requireAuth(deps.Authenticator))
+		r.Use(limiter.middleware)
 
-		// Time
+		// Time & OpenAPI spec
 		r.Get("/time", h.getTime)
+		r.Get("/openapi.yaml", h.getOpenAPISpec)
 
 		// Me & devices
 		r.Get("/me", h.getMe)
@@ -164,6 +170,7 @@ func NewRouter(deps Dependencies) http.Handler {
 
 		// Admin
 		r.Route("/admin", func(r chi.Router) {
+			r.Use(auditAdmin(logger))
 			r.Post("/clock/advance", h.adminAdvanceClock)
 			r.Post("/agents", h.adminCreateAgent)
 			r.Post("/agents/{id}/keys", h.adminIssueKey)
