@@ -170,7 +170,7 @@ func (q *Queries) ListClientProfileVersions(ctx context.Context, arg ListClientP
 }
 
 const lockActor = `-- name: LockActor :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at FROM actors WHERE id = $1 FOR UPDATE
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockActor(ctx context.Context, id pgtype.UUID) (Actor, error) {
@@ -190,6 +190,7 @@ func (q *Queries) LockActor(ctx context.Context, id pgtype.UUID) (Actor, error) 
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }

@@ -28,7 +28,7 @@ INSERT INTO plan_sessions (
   updated_at
 )
 VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8, $9, $10, $11, $11)
-RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
 `
 
 type CreatePlanSessionParams struct {
@@ -76,6 +76,7 @@ func (q *Queries) CreatePlanSession(ctx context.Context, arg CreatePlanSessionPa
 		&i.EditedBeforeApproval,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
 	)
 	return i, err
 }
@@ -99,7 +100,7 @@ func (q *Queries) DeletePlanSession(ctx context.Context, id pgtype.UUID) error {
 }
 
 const getPlanSessionByID = `-- name: GetPlanSessionByID :one
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at FROM plan_sessions WHERE id = $1
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at FROM plan_sessions WHERE id = $1
 `
 
 func (q *Queries) GetPlanSessionByID(ctx context.Context, id pgtype.UUID) (PlanSession, error) {
@@ -121,6 +122,7 @@ func (q *Queries) GetPlanSessionByID(ctx context.Context, id pgtype.UUID) (PlanS
 		&i.EditedBeforeApproval,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
 	)
 	return i, err
 }
@@ -306,7 +308,7 @@ func (q *Queries) ListPlanExercisesBySessionIDs(ctx context.Context, dollar_1 []
 }
 
 const listQueuedSessionsByLink = `-- name: ListQueuedSessionsByLink :many
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
 FROM plan_sessions
 WHERE coach_client_id = $1 AND status = 'queued'
 ORDER BY position ASC, created_at ASC, id ASC
@@ -337,6 +339,7 @@ func (q *Queries) ListQueuedSessionsByLink(ctx context.Context, coachClientID pg
 			&i.EditedBeforeApproval,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RevealedNotifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -349,7 +352,7 @@ func (q *Queries) ListQueuedSessionsByLink(ctx context.Context, coachClientID pg
 }
 
 const listSessionsByLink = `-- name: ListSessionsByLink :many
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
 FROM plan_sessions
 WHERE coach_client_id = $1
   AND ($2::session_status IS NULL OR status = $2::session_status)
@@ -390,6 +393,7 @@ func (q *Queries) ListSessionsByLink(ctx context.Context, arg ListSessionsByLink
 			&i.EditedBeforeApproval,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RevealedNotifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -430,7 +434,7 @@ SET status       = $2,
     completed_at = $3,
     updated_at   = $4
 WHERE id = $1
-RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
 `
 
 type MarkPlanSessionStatusParams struct {
@@ -464,6 +468,7 @@ func (q *Queries) MarkPlanSessionStatus(ctx context.Context, arg MarkPlanSession
 		&i.EditedBeforeApproval,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
 	)
 	return i, err
 }
@@ -497,7 +502,7 @@ SET title                  = $2,
     edited_before_approval = $8,
     updated_at             = $9
 WHERE id = $1
-RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
 `
 
 type UpdatePlanSessionDetailsParams struct {
@@ -541,6 +546,7 @@ func (q *Queries) UpdatePlanSessionDetails(ctx context.Context, arg UpdatePlanSe
 		&i.EditedBeforeApproval,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
 	)
 	return i, err
 }

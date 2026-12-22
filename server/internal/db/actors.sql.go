@@ -50,7 +50,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 const createAgentActor = `-- name: CreateAgentActor :one
 INSERT INTO actors (kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, created_at, updated_at)
 VALUES ('agent', $1, $2, true, '', '', NULL, $3, $3)
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
 `
 
 type CreateAgentActorParams struct {
@@ -76,6 +76,7 @@ func (q *Queries) CreateAgentActor(ctx context.Context, arg CreateAgentActorPara
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }
@@ -116,7 +117,7 @@ func (q *Queries) GetAPIKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 }
 
 const getActorByEmail = `-- name: GetActorByEmail :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at FROM actors WHERE lower(email) = lower($1) ORDER BY created_at ASC LIMIT 1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE lower(email) = lower($1) ORDER BY created_at ASC LIMIT 1
 `
 
 func (q *Queries) GetActorByEmail(ctx context.Context, lower string) (Actor, error) {
@@ -136,12 +137,13 @@ func (q *Queries) GetActorByEmail(ctx context.Context, lower string) (Actor, err
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }
 
 const getActorByFirebaseUID = `-- name: GetActorByFirebaseUID :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at FROM actors WHERE firebase_uid = $1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE firebase_uid = $1
 `
 
 func (q *Queries) GetActorByFirebaseUID(ctx context.Context, firebaseUid pgtype.Text) (Actor, error) {
@@ -161,12 +163,13 @@ func (q *Queries) GetActorByFirebaseUID(ctx context.Context, firebaseUid pgtype.
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }
 
 const getActorByID = `-- name: GetActorByID :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at FROM actors WHERE id = $1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE id = $1
 `
 
 func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, error) {
@@ -186,12 +189,13 @@ func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, erro
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }
 
 const listActors = `-- name: ListActors :many
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
 FROM actors
 WHERE ($2::actor_role IS NULL OR role = $2)
   AND ($3::actor_kind IS NULL OR kind = $3)
@@ -240,6 +244,7 @@ func (q *Queries) ListActors(ctx context.Context, arg ListActorsParams) ([]Actor
 			&i.LastActiveAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LastBriefingDate,
 		); err != nil {
 			return nil, err
 		}
@@ -334,7 +339,7 @@ SET display_name        = COALESCE($3, display_name),
     timezone            = COALESCE($5, timezone),
     updated_at          = $2
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
 `
 
 type UpdateActorMeParams struct {
@@ -368,6 +373,7 @@ func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (A
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }
@@ -377,7 +383,7 @@ UPDATE actors
 SET role       = $2,
     updated_at = $3
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
 `
 
 type UpdateActorRoleParams struct {
@@ -403,6 +409,7 @@ func (q *Queries) UpdateActorRole(ctx context.Context, arg UpdateActorRoleParams
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }
@@ -445,7 +452,7 @@ ON CONFLICT (firebase_uid) DO UPDATE SET
     ELSE actors.display_name
   END,
   updated_at   = EXCLUDED.updated_at
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
 `
 
 type UpsertHumanActorParams struct {
@@ -481,6 +488,7 @@ func (q *Queries) UpsertHumanActor(ctx context.Context, arg UpsertHumanActorPara
 		&i.LastActiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastBriefingDate,
 	)
 	return i, err
 }

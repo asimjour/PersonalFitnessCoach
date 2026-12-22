@@ -634,6 +634,7 @@ type Actor struct {
 	LastActiveAt      pgtype.Timestamptz
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	LastBriefingDate  pgtype.Date
 }
 
 type ApiKey struct {
@@ -844,6 +845,7 @@ type PlanSession struct {
 	EditedBeforeApproval bool
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	RevealedNotifiedAt   pgtype.Timestamptz
 }
 
 type SessionLog struct {
