@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Spotter 24/7 API
-  version: 0.4.0
+  version: 0.5.0
   description: Server API for the Spotter 24/7 coaching platform.
 servers:
   - url: http://localhost:8080
@@ -881,6 +881,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -894,6 +899,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -976,6 +987,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -989,6 +1005,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1275,6 +1297,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1288,6 +1315,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProfileVersion"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1333,6 +1366,232 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/drafts:
+    get:
+      summary: List assistant drafts visible to the caller
+      operationId: listDrafts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected, superseded]
+        - name: link_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated drafts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/drafts/{id}/approve:
+    post:
+      summary: Approve (optionally with edits) a pending draft as the human coach
+      operationId: approveDraft
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                payload:
+                  type: object
+      responses:
+        "200":
+          description: Approved draft and published content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftApproveResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/drafts/{id}/reject:
+    post:
+      summary: Reject a pending draft without publishing
+      operationId: rejectDraft
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Rejected draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/escalations:
+    post:
+      summary: Open an escalation on a link (coach side)
+      operationId: createEscalation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEscalationRequest"
+      responses:
+        "201":
+          description: Opened escalation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Escalation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/escalations:
+    get:
+      summary: List escalations visible to the caller (coach side or admin)
+      operationId: listEscalations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, acknowledged, resolved]
+        - name: link_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated escalations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EscalationPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/escalations/{id}:
+    patch:
+      summary: Acknowledge or resolve an escalation (assignee or admin)
+      operationId: updateEscalation
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEscalationRequest"
+      responses:
+        "200":
+          description: Updated escalation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Escalation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
 components:
   securitySchemes:
@@ -2219,5 +2478,135 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ProfileVersion"
+        next_cursor:
+          type: ["string", "null"]
+    Draft:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, created_by, kind, target_id, payload, rationale, status, created_at, decided_by, decided_at, published_id]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        created_by:
+          type: string
+        kind:
+          type: string
+          enum: [message, video_comment, session_create, session_update, profile_update]
+        target_id:
+          type: ["string", "null"]
+        payload:
+          type: object
+        rationale:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, superseded]
+        created_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: ["string", "null"]
+        decided_at:
+          type: ["string", "null"]
+          format: date-time
+        published_id:
+          type: ["string", "null"]
+    DraftEnvelope:
+      type: object
+      additionalProperties: false
+      required: [draft]
+      properties:
+        draft:
+          $ref: "#/components/schemas/Draft"
+    DraftPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Draft"
+        next_cursor:
+          type: ["string", "null"]
+    DraftApproveResponse:
+      type: object
+      additionalProperties: false
+      required: [draft, published]
+      properties:
+        draft:
+          $ref: "#/components/schemas/Draft"
+        published:
+          oneOf:
+            - $ref: "#/components/schemas/Session"
+            - $ref: "#/components/schemas/ProfileVersion"
+    CreateEscalationRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, note]
+      properties:
+        reason:
+          type: string
+          enum: [health, agent_request]
+        note:
+          type: string
+        source_type:
+          type: string
+        source_id:
+          type: string
+    UpdateEscalationRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [acknowledged, resolved]
+        resolution_note:
+          type: string
+    Escalation:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, reason, assignee_id, source_type, source_id, note, status, resolved_by, resolution_note, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        reason:
+          type: string
+          enum: [pain, health, meeting, agent_request]
+        assignee_id:
+          type: string
+        source_type:
+          type: string
+        source_id:
+          type: ["string", "null"]
+        note:
+          type: string
+        status:
+          type: string
+          enum: [open, acknowledged, resolved]
+        resolved_by:
+          type: ["string", "null"]
+        resolution_note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    EscalationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Escalation"
         next_cursor:
           type: ["string", "null"]

@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/logging"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/plans"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/profile"
@@ -53,14 +54,19 @@ func (h *handlers) createSession(w http.ResponseWriter, r *http.Request) {
 	if err := DecodeJSON(w, r, &req); err != nil {
 		return
 	}
-	res, err := h.plans.CreateSession(r.Context(), caller, chi.URLParam(r, "link_id"), plans.CreateSessionInput{
-		Title:     req.Title,
-		Notes:     req.Notes,
-		Position:  req.Position,
-		Exercises: req.Exercises,
+	res, draft, err := h.plans.CreateSession(r.Context(), caller, chi.URLParam(r, "link_id"), plans.CreateSessionInput{
+		Title:          req.Title,
+		Notes:          req.Notes,
+		Position:       req.Position,
+		Exercises:      req.Exercises,
+		DraftRationale: r.Header.Get(headerDraftRationale),
 	})
 	if err != nil {
 		WriteDomainError(w, r, h.logger, err)
+		return
+	}
+	if draft != nil {
+		WriteJSON(w, http.StatusAccepted, drafts.DraftEnvelope{Draft: *draft})
 		return
 	}
 	WriteJSON(w, http.StatusCreated, res)
@@ -94,17 +100,22 @@ func (h *handlers) patchSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := plans.UpdateSessionInput{
-		Title:    req.Title,
-		Notes:    req.Notes,
-		Position: req.Position,
+		Title:          req.Title,
+		Notes:          req.Notes,
+		Position:       req.Position,
+		DraftRationale: r.Header.Get(headerDraftRationale),
 	}
 	if req.Exercises != nil {
 		in.HasExercises = true
 		in.Exercises = *req.Exercises
 	}
-	res, err := h.plans.UpdateSession(r.Context(), caller, chi.URLParam(r, "id"), in)
+	res, draft, err := h.plans.UpdateSession(r.Context(), caller, chi.URLParam(r, "id"), in)
 	if err != nil {
 		WriteDomainError(w, r, h.logger, err)
+		return
+	}
+	if draft != nil {
+		WriteJSON(w, http.StatusAccepted, drafts.DraftEnvelope{Draft: *draft})
 		return
 	}
 	WriteJSON(w, http.StatusOK, res)
@@ -323,17 +334,22 @@ func (h *handlers) patchLinkProfile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, "base_version: is required")
 		return
 	}
-	res, err := h.profile.PatchProfile(r.Context(), caller, chi.URLParam(r, "link_id"), profile.PatchInput{
-		BaseVersion: *req.BaseVersion,
-		Goals:       req.Goals,
-		Injuries:    req.Injuries,
-		Equipment:   req.Equipment,
-		Schedule:    req.Schedule,
-		Preferences: req.Preferences,
-		Summary:     req.Summary,
+	res, draft, err := h.profile.PatchProfile(r.Context(), caller, chi.URLParam(r, "link_id"), profile.PatchInput{
+		BaseVersion:    *req.BaseVersion,
+		Goals:          req.Goals,
+		Injuries:       req.Injuries,
+		Equipment:      req.Equipment,
+		Schedule:       req.Schedule,
+		Preferences:    req.Preferences,
+		Summary:        req.Summary,
+		DraftRationale: r.Header.Get(headerDraftRationale),
 	})
 	if err != nil {
 		WriteDomainError(w, r, h.logger, err)
+		return
+	}
+	if draft != nil {
+		WriteJSON(w, http.StatusAccepted, drafts.DraftEnvelope{Draft: *draft})
 		return
 	}
 	WriteJSON(w, http.StatusOK, res)

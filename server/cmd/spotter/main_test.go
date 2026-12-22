@@ -134,6 +134,64 @@ func TestSpotterCLI_S1Flow(t *testing.T) {
 		t.Fatalf("expected Stronger legs in profile output: %s", out)
 	}
 
+	// 5d. S4 CLI flow: assistant drafts, approve, reject, escalations create/list/ack/resolve.
+	asstJSON := exec("--profile", "admin", "--json", "admin", "create-agent", "--name", "Helper", "--role", "none")
+	var createdAsst struct {
+		Actor struct {
+			ID string `json:"id"`
+		} `json:"actor"`
+		APIKey struct {
+			Key string `json:"key"`
+		} `json:"api_key"`
+	}
+	if err := json.Unmarshal([]byte(asstJSON), &createdAsst); err != nil {
+		t.Fatalf("parse create-agent assistant json: %v", err)
+	}
+	exec("--profile", "admin", "admin", "link-assistant", createdAsst.Actor.ID, saraMe.Actor.ID)
+	exec("login", "--profile", "helper", "--api", api.Server.URL, "--api-key", createdAsst.APIKey.Key)
+
+	// Assistant drafts two sessions -> Sara approves one and rejects the other.
+	d1Raw := exec("--profile", "helper", "--json", "session-create", "--link", amirMe.Link.ID, "--title", "Draft One", "--exercise", squatID+":3x5@105")
+	d2Raw := exec("--profile", "helper", "--json", "session-create", "--link", amirMe.Link.ID, "--title", "Draft Two", "--exercise", squatID+":3x5@110")
+	var d1Env, d2Env struct {
+		Draft struct {
+			ID string `json:"id"`
+		} `json:"draft"`
+	}
+	if err := json.Unmarshal([]byte(d1Raw), &d1Env); err != nil || d1Env.Draft.ID == "" {
+		t.Fatalf("parse draft 1: %v (%s)", err, d1Raw)
+	}
+	if err := json.Unmarshal([]byte(d2Raw), &d2Env); err != nil || d2Env.Draft.ID == "" {
+		t.Fatalf("parse draft 2: %v (%s)", err, d2Raw)
+	}
+	if out := exec("--profile", "sara", "drafts", "--status", "pending"); !strings.Contains(out, d1Env.Draft.ID) || !strings.Contains(out, d2Env.Draft.ID) {
+		t.Fatalf("expected both drafts in sara drafts output: %s", out)
+	}
+	if out := exec("--profile", "sara", "approve", d1Env.Draft.ID); !strings.Contains(out, "approved") {
+		t.Fatalf("unexpected approve output: %s", out)
+	}
+	if out := exec("--profile", "sara", "reject", "--reason", "duplicate", d2Env.Draft.ID); !strings.Contains(out, "rejected") {
+		t.Fatalf("unexpected reject output: %s", out)
+	}
+
+	// Escalations create, list, ack, resolve via CLI.
+	escJSON := exec("--profile", "helper", "--json", "escalations", "create", "--reason", "health", "--note", "Knee discomfort", amirMe.Link.ID)
+	var esc struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(escJSON), &esc); err != nil || esc.ID == "" {
+		t.Fatalf("parse escalation create: %v (%s)", err, escJSON)
+	}
+	if out := exec("--profile", "sara", "escalations", "--status", "open"); !strings.Contains(out, esc.ID) {
+		t.Fatalf("expected escalation in sara escalations output: %s", out)
+	}
+	if out := exec("--profile", "sara", "escalations", "ack", esc.ID); !strings.Contains(out, "acknowledged") {
+		t.Fatalf("unexpected ack output: %s", out)
+	}
+	if out := exec("--profile", "sara", "escalations", "resolve", "--note", "Cleared after form check", esc.ID); !strings.Contains(out, "resolved") {
+		t.Fatalf("unexpected resolve output: %s", out)
+	}
+
 	// 6. Advance controllable clock via CLI.
 	clockOut := exec("--profile", "admin", "clock", "advance", "24h")
 	if !strings.Contains(clockOut, "2026-01-16T10:00:00Z") {

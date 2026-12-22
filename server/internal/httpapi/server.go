@@ -12,7 +12,10 @@ import (
 
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/exercises"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/logging"
@@ -80,18 +83,27 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	dispatcher := events.NewDispatcher(deps.Pool, deps.Notifier, logger)
 
+	plansSvc := plans.NewService(deps.Pool, clk, dispatcher)
+	profileSvc := profile.NewService(deps.Pool, clk, dispatcher)
+	draftsSvc := drafts.NewService(deps.Pool, clk, dispatcher)
+	draftsSvc.RegisterPublisher(db.DraftKindSessionCreate, plansSvc.PublishCreateSessionDraftTx)
+	draftsSvc.RegisterPublisher(db.DraftKindSessionUpdate, plansSvc.PublishUpdateSessionDraftTx)
+	draftsSvc.RegisterPublisher(db.DraftKindProfileUpdate, profileSvc.PublishProfileUpdateDraftTx)
+
 	h := &handlers{
-		pinger:    pinger,
-		clock:     clk,
-		logger:    logger,
-		version:   version,
-		actors:    actors.NewService(deps.Pool, clk, deps.ControllableClock),
-		matching:  matching.NewService(deps.Pool, clk, publicURL, dispatcher),
-		exercises: exercises.NewService(deps.Pool, clk),
-		events:    events.NewService(deps.Pool),
-		plans:     plans.NewService(deps.Pool, clk, dispatcher),
-		logging:   logging.NewService(deps.Pool, clk, dispatcher),
-		profile:   profile.NewService(deps.Pool, clk, dispatcher),
+		pinger:      pinger,
+		clock:       clk,
+		logger:      logger,
+		version:     version,
+		actors:      actors.NewService(deps.Pool, clk, deps.ControllableClock),
+		matching:    matching.NewService(deps.Pool, clk, publicURL, dispatcher),
+		exercises:   exercises.NewService(deps.Pool, clk),
+		events:      events.NewService(deps.Pool),
+		plans:       plansSvc,
+		logging:     logging.NewService(deps.Pool, clk, dispatcher),
+		profile:     profileSvc,
+		drafts:      draftsSvc,
+		escalations: escalations.NewService(deps.Pool, clk, dispatcher),
 	}
 
 	r.Get("/healthz", h.healthz)
@@ -162,23 +174,35 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/links/{link_id}/profile", h.getLinkProfile)
 		r.Patch("/links/{link_id}/profile", h.patchLinkProfile)
 		r.Get("/links/{link_id}/profile/versions", h.listLinkProfileVersions)
+
+		// Drafts (assistant review queue)
+		r.Get("/drafts", h.listDrafts)
+		r.Post("/drafts/{id}/approve", h.approveDraft)
+		r.Post("/drafts/{id}/reject", h.rejectDraft)
+
+		// Escalations
+		r.Post("/links/{link_id}/escalations", h.createEscalation)
+		r.Get("/escalations", h.listEscalations)
+		r.Patch("/escalations/{id}", h.updateEscalation)
 	})
 
 	return r
 }
 
 type handlers struct {
-	pinger    DBPinger
-	clock     clock.Clock
-	logger    *slog.Logger
-	version   string
-	actors    *actors.Service
-	matching  *matching.Service
-	exercises *exercises.Service
-	events    *events.Service
-	plans     *plans.Service
-	logging   *logging.Service
-	profile   *profile.Service
+	pinger      DBPinger
+	clock       clock.Clock
+	logger      *slog.Logger
+	version     string
+	actors      *actors.Service
+	matching    *matching.Service
+	exercises   *exercises.Service
+	events      *events.Service
+	plans       *plans.Service
+	logging     *logging.Service
+	profile     *profile.Service
+	drafts      *drafts.Service
+	escalations *escalations.Service
 }
 
 type healthResponse struct {

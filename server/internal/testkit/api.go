@@ -320,28 +320,34 @@ func (a *API) Events(actor TestActor, after string) events.FeedPage {
 // Do sends an unauthenticated request and validates the response against api/openapi.yaml.
 func (a *API) Do(method, path string, body any) *Response {
 	a.T.Helper()
-	return a.do(method, path, "", body, true)
+	return a.do(method, path, "", nil, body, true)
 }
 
 // DoAs sends an authenticated request as actor and validates the response against api/openapi.yaml.
 func (a *API) DoAs(actor TestActor, method, path string, body any) *Response {
 	a.T.Helper()
-	return a.do(method, path, actor.Token, body, true)
+	return a.do(method, path, actor.Token, nil, body, true)
+}
+
+// DoAsWithHeaders sends an authenticated request with custom headers and validates the response against api/openapi.yaml.
+func (a *API) DoAsWithHeaders(actor TestActor, method, path string, headers map[string]string, body any) *Response {
+	a.T.Helper()
+	return a.do(method, path, actor.Token, headers, body, true)
 }
 
 // DoWithToken sends a request with an explicit Bearer token and validates the response against api/openapi.yaml.
 func (a *API) DoWithToken(token, method, path string, body any) *Response {
 	a.T.Helper()
-	return a.do(method, path, token, body, true)
+	return a.do(method, path, token, nil, body, true)
 }
 
 // DoRaw sends a request without OpenAPI route validation (for undocumented routes like 404 tests).
 func (a *API) DoRaw(method, path string, body any) *Response {
 	a.T.Helper()
-	return a.do(method, path, "", body, false)
+	return a.do(method, path, "", nil, body, false)
 }
 
-func (a *API) do(method, path, bearerToken string, body any, validate bool) *Response {
+func (a *API) do(method, path, bearerToken string, headers map[string]string, body any, validate bool) *Response {
 	a.T.Helper()
 
 	var reqBytes []byte
@@ -362,6 +368,9 @@ func (a *API) do(method, path, bearerToken string, body any, validate bool) *Res
 	}
 	if bearerToken != "" {
 		req.Header.Set("Authorization", "Bearer "+bearerToken)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 
 	resp, err := a.Client.Do(req)
@@ -385,6 +394,9 @@ func (a *API) do(method, path, bearerToken string, body any, validate bool) *Res
 		}
 		if bearerToken != "" {
 			validateReq.Header.Set("Authorization", "Bearer "+bearerToken)
+		}
+		for k, v := range headers {
+			validateReq.Header.Set(k, v)
 		}
 
 		route, pathParams, err := a.Router.FindRoute(validateReq)
