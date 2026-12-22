@@ -15,7 +15,10 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/exercises"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/logging"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/matching"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/plans"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/profile"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
 )
 
@@ -86,6 +89,9 @@ func NewRouter(deps Dependencies) http.Handler {
 		matching:  matching.NewService(deps.Pool, clk, publicURL, dispatcher),
 		exercises: exercises.NewService(deps.Pool, clk),
 		events:    events.NewService(deps.Pool),
+		plans:     plans.NewService(deps.Pool, clk, dispatcher),
+		logging:   logging.NewService(deps.Pool, clk, dispatcher),
+		profile:   profile.NewService(deps.Pool, clk, dispatcher),
 	}
 
 	r.Get("/healthz", h.healthz)
@@ -102,6 +108,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/me", h.getMe)
 		r.Patch("/me", h.patchMe)
 		r.Post("/me/coach", h.postMeCoach)
+		r.Get("/me/sessions", h.getMySessions)
 		r.Post("/devices", h.postDevice)
 		r.Delete("/devices/{fcm_token}", h.deleteDevice)
 
@@ -134,6 +141,27 @@ func NewRouter(deps Dependencies) http.Handler {
 
 		// Event feed
 		r.Get("/events", h.listEvents)
+
+		// Sessions & queue
+		r.Get("/links/{link_id}/sessions", h.listLinkSessions)
+		r.Post("/links/{link_id}/sessions", h.createSession)
+		r.Put("/links/{link_id}/sessions/order", h.reorderSessions)
+		r.Get("/sessions/{id}", h.getSession)
+		r.Patch("/sessions/{id}", h.patchSession)
+		r.Delete("/sessions/{id}", h.deleteSession)
+		r.Post("/sessions/{id}/copy", h.copySession)
+
+		// Logging, check-ins, history & progress
+		r.Post("/sessions/{id}/log", h.logSession)
+		r.Post("/sessions/{id}/skip", h.skipSession)
+		r.Post("/session-logs/{id}/check-in", h.submitCheckIn)
+		r.Get("/links/{link_id}/history", h.listLinkHistory)
+		r.Get("/links/{link_id}/progress", h.getLinkProgress)
+
+		// Client profile
+		r.Get("/links/{link_id}/profile", h.getLinkProfile)
+		r.Patch("/links/{link_id}/profile", h.patchLinkProfile)
+		r.Get("/links/{link_id}/profile/versions", h.listLinkProfileVersions)
 	})
 
 	return r
@@ -148,6 +176,9 @@ type handlers struct {
 	matching  *matching.Service
 	exercises *exercises.Service
 	events    *events.Service
+	plans     *plans.Service
+	logging   *logging.Service
+	profile   *profile.Service
 }
 
 type healthResponse struct {

@@ -87,6 +87,53 @@ func TestSpotterCLI_S1Flow(t *testing.T) {
 		t.Fatalf("expected link.started in sara's events output: %s", eventsOut)
 	}
 
+	// 5c. S3 CLI flow: session-create, sessions, log, checkin, profile.
+	exJSON := exec("--profile", "sara", "--json", "exercises", "--q", "Back Squat")
+	var exPage struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(exJSON), &exPage); err != nil || len(exPage.Items) == 0 {
+		t.Fatalf("parse exercises json: %v (%s)", err, exJSON)
+	}
+	squatID := exPage.Items[0].ID
+
+	amirMeJSON := exec("--profile", "amir", "--json", "me")
+	var amirMe struct {
+		Link struct {
+			ID string `json:"id"`
+		} `json:"link"`
+	}
+	if err := json.Unmarshal([]byte(amirMeJSON), &amirMe); err != nil || amirMe.Link.ID == "" {
+		t.Fatalf("parse amir me link: %v", err)
+	}
+
+	sessJSON := exec("--profile", "sara", "--json", "session-create", "--link", amirMe.Link.ID, "--title", "Leg Day", "--exercise", squatID+":3x5@100")
+	var createdSess struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(sessJSON), &createdSess); err != nil || createdSess.ID == "" {
+		t.Fatalf("parse session-create json: %v", err)
+	}
+	if out := exec("--profile", "amir", "sessions"); !strings.Contains(out, "Leg Day") {
+		t.Fatalf("expected Leg Day in amir sessions output: %s", out)
+	}
+	logJSON := exec("--profile", "amir", "--json", "log", createdSess.ID, "--set", squatID+":5x100")
+	var logged struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(logJSON), &logged); err != nil || logged.ID == "" {
+		t.Fatalf("parse log json: %v", err)
+	}
+	if out := exec("--profile", "amir", "checkin", logged.ID, "--effort", "8", "--feeling", "4"); !strings.Contains(out, logged.ID) {
+		t.Fatalf("unexpected checkin output: %s", out)
+	}
+	exec("--profile", "amir", "profile", "update", "--link", amirMe.Link.ID, "--base-version", "0", "--goals", "Stronger legs")
+	if out := exec("--profile", "sara", "profile", "--link", amirMe.Link.ID); !strings.Contains(out, "Stronger legs") {
+		t.Fatalf("expected Stronger legs in profile output: %s", out)
+	}
+
 	// 6. Advance controllable clock via CLI.
 	clockOut := exec("--profile", "admin", "clock", "advance", "24h")
 	if !strings.Contains(clockOut, "2026-01-16T10:00:00Z") {

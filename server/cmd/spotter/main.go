@@ -74,6 +74,18 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdClock(rest[1:], opts, stdout, stderr)
 	case "events":
 		return cmdEvents(rest[1:], opts, stdout, stderr)
+	case "sessions":
+		return cmdSessions(rest[1:], opts, stdout, stderr)
+	case "session-create":
+		return cmdSessionCreate(rest[1:], opts, stdout, stderr)
+	case "log":
+		return cmdLog(rest[1:], opts, stdout, stderr)
+	case "skip":
+		return cmdSkip(rest[1:], opts, stdout, stderr)
+	case "checkin":
+		return cmdCheckIn(rest[1:], opts, stdout, stderr)
+	case "profile":
+		return cmdProfile(rest[1:], opts, stdout, stderr)
 	case "admin":
 		return cmdAdmin(rest[1:], opts, stdout, stderr)
 	default:
@@ -84,7 +96,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: spotter [--profile NAME] [--api URL] [--json] <command> [args]")
-	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, events, clock, admin")
+	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, sessions, session-create, log, skip, checkin, profile, events, clock, admin")
 }
 
 func configPath() (string, error) {

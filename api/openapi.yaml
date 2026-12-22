@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Spotter 24/7 API
-  version: 0.3.0
+  version: 0.4.0
   description: Server API for the Spotter 24/7 coaching platform.
 servers:
   - url: http://localhost:8080
@@ -821,6 +821,518 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/me/sessions:
+    get:
+      summary: List client's visible queued sessions and next reveal time
+      operationId: getMySessions
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Visible sessions and next reveal time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySessionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/links/{link_id}/sessions:
+    get:
+      summary: List all sessions for a coaching link (coach side)
+      operationId: listLinkSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, completed, skipped]
+      responses:
+        "200":
+          description: Sessions with visibility state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Create a queued session in a client's plan
+      operationId: createSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          description: Created session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/sessions/order:
+    put:
+      summary: Reorder queued sessions on a link
+      operationId: reorderSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [session_ids]
+              properties:
+                session_ids:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Reordered queued sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/sessions/{id}:
+    get:
+      summary: Get one session
+      operationId: getSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Edit a queued session
+      operationId: patchSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSessionRequest"
+      responses:
+        "200":
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      summary: Delete a queued session
+      operationId: deleteSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Session deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/sessions/{id}/copy:
+    post:
+      summary: Copy a session to the end of a target link's queue
+      operationId: copySession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [link_id]
+              properties:
+                link_id:
+                  type: string
+      responses:
+        "201":
+          description: Copied session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/sessions/{id}/log:
+    post:
+      summary: Complete a visible session with set logs (idempotent by device id)
+      operationId: logSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogSessionRequest"
+      responses:
+        "201":
+          description: Created session log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionLog"
+        "200":
+          description: Idempotent replay of existing session log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionLog"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/sessions/{id}/skip:
+    post:
+      summary: Skip a visible session
+      operationId: skipSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Skipped session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/session-logs/{id}/check-in:
+    post:
+      summary: Submit a post-session check-in (idempotent by device id)
+      operationId: submitCheckIn
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckInRequest"
+      responses:
+        "201":
+          description: Created check-in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckIn"
+        "200":
+          description: Idempotent replay of existing check-in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/history:
+    get:
+      summary: List completed workout history newest first
+      operationId: listLinkHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated workout history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/progress:
+    get:
+      summary: Compute daily metrics and all-time PRs for one exercise
+      operationId: getLinkProgress
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: exercise_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Exercise progress report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/profile:
+    get:
+      summary: Get latest version of client profile (version 0 if none)
+      operationId: getLinkProfile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Latest client profile version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileVersion"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Append a new client profile version (optimistic locking via base_version)
+      operationId: patchLinkProfile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchProfileRequest"
+      responses:
+        "200":
+          description: Newly created profile version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/profile/versions:
+    get:
+      summary: List client profile version history (coach side)
+      operationId: listLinkProfileVersions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated profile version history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileVersionPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
 components:
   securitySchemes:
@@ -1236,3 +1748,476 @@ components:
             $ref: "#/components/schemas/Event"
         next_cursor:
           type: string
+    ProvenanceAuthor:
+      type: object
+      additionalProperties: false
+      required: [id, display_name, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
+    ProvenanceApprover:
+      type: object
+      additionalProperties: false
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+    Provenance:
+      type: object
+      additionalProperties: false
+      required: [author, ai_involved, approved_by, edited_before_approval, label]
+      properties:
+        author:
+          oneOf:
+            - $ref: "#/components/schemas/ProvenanceAuthor"
+            - type: "null"
+        ai_involved:
+          type: boolean
+        approved_by:
+          oneOf:
+            - $ref: "#/components/schemas/ProvenanceApprover"
+            - type: "null"
+        edited_before_approval:
+          type: boolean
+        label:
+          type: string
+    ExerciseRef:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    PlanExercise:
+      type: object
+      additionalProperties: false
+      required: [id, exercise, position, target_sets, target_reps, target_weight_kg, rest_seconds, notes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        exercise:
+          $ref: "#/components/schemas/ExerciseRef"
+        position:
+          type: integer
+        target_sets:
+          type: integer
+        target_reps:
+          type: string
+        target_weight_kg:
+          type: ["number", "null"]
+        rest_seconds:
+          type: ["integer", "null"]
+        notes:
+          type: string
+    PlanExerciseInput:
+      type: object
+      additionalProperties: false
+      required: [exercise_id, target_sets, target_reps]
+      properties:
+        exercise_id:
+          type: string
+        target_sets:
+          type: integer
+        target_reps:
+          type: string
+        target_weight_kg:
+          type: ["number", "null"]
+        rest_seconds:
+          type: ["integer", "null"]
+        notes:
+          type: string
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+        notes:
+          type: string
+        position:
+          type: integer
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanExerciseInput"
+    UpdateSessionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        notes:
+          type: string
+        position:
+          type: integer
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanExerciseInput"
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, position, title, notes, status, visible_from, completed_at, exercises, provenance]
+      properties:
+        id:
+          type: string
+          format: uuid
+        link_id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+        title:
+          type: string
+        notes:
+          type: string
+        status:
+          type: string
+          enum: [queued, completed, skipped]
+        visible_from:
+          type: ["string", "null"]
+          format: date-time
+        visibility:
+          type: ["string", "null"]
+          enum: [visible, scheduled, hidden, null]
+        completed_at:
+          type: ["string", "null"]
+          format: date-time
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanExercise"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+    MySessionsResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions, next_reveal_at]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+        next_reveal_at:
+          type: ["string", "null"]
+          format: date-time
+    SessionList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+    SetLogInput:
+      type: object
+      additionalProperties: false
+      required: [id, exercise_id, set_number]
+      properties:
+        id:
+          type: string
+        exercise_id:
+          type: string
+        set_number:
+          type: integer
+        reps:
+          type: ["integer", "null"]
+        weight_kg:
+          type: ["number", "null"]
+        duration_seconds:
+          type: ["integer", "null"]
+        rpe:
+          type: ["number", "null"]
+    LogSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [id, completed_at]
+      properties:
+        id:
+          type: string
+        started_at:
+          type: ["string", "null"]
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        notes:
+          type: string
+        sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SetLogInput"
+    SetLog:
+      type: object
+      additionalProperties: false
+      required: [id, session_log_id, exercise_id, set_number, reps, weight_kg, duration_seconds, rpe]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_log_id:
+          type: string
+          format: uuid
+        exercise_id:
+          type: string
+          format: uuid
+        set_number:
+          type: integer
+        reps:
+          type: ["integer", "null"]
+        weight_kg:
+          type: ["number", "null"]
+        duration_seconds:
+          type: ["integer", "null"]
+        rpe:
+          type: ["number", "null"]
+    SessionLog:
+      type: object
+      additionalProperties: false
+      required: [id, session_id, client_id, started_at, completed_at, notes, sets, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        client_id:
+          type: string
+          format: uuid
+        started_at:
+          type: ["string", "null"]
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        notes:
+          type: string
+        sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SetLog"
+        created_at:
+          type: string
+          format: date-time
+    CheckInRequest:
+      type: object
+      additionalProperties: false
+      required: [id, effort, feeling, pain]
+      properties:
+        id:
+          type: string
+        effort:
+          type: integer
+        feeling:
+          type: integer
+        pain:
+          type: boolean
+        pain_areas:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+    CheckIn:
+      type: object
+      additionalProperties: false
+      required: [id, session_log_id, effort, feeling, pain, pain_areas, note, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_log_id:
+          type: string
+          format: uuid
+        effort:
+          type: integer
+        feeling:
+          type: integer
+        pain:
+          type: boolean
+        pain_areas:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    HistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [session, log, sets, check_in]
+      properties:
+        session:
+          $ref: "#/components/schemas/Session"
+        log:
+          $ref: "#/components/schemas/SessionLog"
+        sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SetLog"
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/CheckIn"
+            - type: "null"
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+        next_cursor:
+          type: ["string", "null"]
+    DailyProgress:
+      type: object
+      additionalProperties: false
+      required: [date, best_weight_kg, best_estimated_1rm_kg, total_volume_kg]
+      properties:
+        date:
+          type: string
+        best_weight_kg:
+          type: ["number", "null"]
+        best_estimated_1rm_kg:
+          type: ["number", "null"]
+        total_volume_kg:
+          type: number
+    WeightRecord:
+      type: object
+      additionalProperties: false
+      required: [weight_kg, reps, date]
+      properties:
+        weight_kg:
+          type: number
+        reps:
+          type: integer
+        date:
+          type: string
+    Estimated1RMRecord:
+      type: object
+      additionalProperties: false
+      required: [estimated_1rm_kg, weight_kg, reps, date]
+      properties:
+        estimated_1rm_kg:
+          type: number
+        weight_kg:
+          type: number
+        reps:
+          type: integer
+        date:
+          type: string
+    RepsAtWeightRecord:
+      type: object
+      additionalProperties: false
+      required: [weight_kg, max_reps, date]
+      properties:
+        weight_kg:
+          type: number
+        max_reps:
+          type: integer
+        date:
+          type: string
+    PersonalRecords:
+      type: object
+      additionalProperties: false
+      required: [heaviest_weight, best_estimated_1rm, most_reps_by_weight]
+      properties:
+        heaviest_weight:
+          oneOf:
+            - $ref: "#/components/schemas/WeightRecord"
+            - type: "null"
+        best_estimated_1rm:
+          oneOf:
+            - $ref: "#/components/schemas/Estimated1RMRecord"
+            - type: "null"
+        most_reps_by_weight:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepsAtWeightRecord"
+    ProgressReport:
+      type: object
+      additionalProperties: false
+      required: [exercise_id, days, records]
+      properties:
+        exercise_id:
+          type: string
+          format: uuid
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyProgress"
+        records:
+          $ref: "#/components/schemas/PersonalRecords"
+    PatchProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [base_version]
+      properties:
+        base_version:
+          type: integer
+        goals:
+          type: string
+        injuries:
+          type: string
+        equipment:
+          type: string
+        schedule:
+          type: string
+        preferences:
+          type: string
+        summary:
+          type: string
+    ProfileVersion:
+      type: object
+      additionalProperties: false
+      required: [version, goals, injuries, equipment, schedule, preferences, summary, provenance, created_at]
+      properties:
+        version:
+          type: integer
+        goals:
+          type: string
+        injuries:
+          type: string
+        equipment:
+          type: string
+        schedule:
+          type: string
+        preferences:
+          type: string
+        summary:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        created_at:
+          type: string
+          format: date-time
+    ProfileVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProfileVersion"
+        next_cursor:
+          type: ["string", "null"]
