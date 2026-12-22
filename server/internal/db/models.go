@@ -183,6 +183,49 @@ func (ns NullLinkStatus) Value() (driver.Value, error) {
 	return string(ns.LinkStatus), nil
 }
 
+type SessionStatus string
+
+const (
+	SessionStatusQueued    SessionStatus = "queued"
+	SessionStatusCompleted SessionStatus = "completed"
+	SessionStatusSkipped   SessionStatus = "skipped"
+)
+
+func (e *SessionStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SessionStatus(s)
+	case string:
+		*e = SessionStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SessionStatus: %T", src)
+	}
+	return nil
+}
+
+type NullSessionStatus struct {
+	SessionStatus SessionStatus
+	Valid         bool // Valid is true if SessionStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSessionStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.SessionStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SessionStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSessionStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SessionStatus), nil
+}
+
 type UnitPref string
 
 const (
@@ -258,6 +301,35 @@ type AssistantLink struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type CheckIn struct {
+	ID           pgtype.UUID
+	SessionLogID pgtype.UUID
+	Effort       int32
+	Feeling      int32
+	Pain         bool
+	PainAreas    []string
+	Note         string
+	CreatedAt    pgtype.Timestamptz
+}
+
+type ClientProfileVersion struct {
+	ID                   pgtype.UUID
+	ClientID             pgtype.UUID
+	Version              int32
+	Goals                string
+	Injuries             string
+	Equipment            string
+	Schedule             string
+	Preferences          string
+	Summary              string
+	AuthorID             pgtype.UUID
+	AuthorKind           ActorKind
+	DraftID              pgtype.UUID
+	ApprovedBy           pgtype.UUID
+	EditedBeforeApproval bool
+	CreatedAt            pgtype.Timestamptz
+}
+
 type ClockOffset struct {
 	ID            bool
 	OffsetSeconds int64
@@ -331,4 +403,57 @@ type Invitation struct {
 	UsedBy    pgtype.UUID
 	UsedAt    pgtype.Timestamptz
 	CreatedAt pgtype.Timestamptz
+}
+
+type PlanExercise struct {
+	ID             pgtype.UUID
+	SessionID      pgtype.UUID
+	ExerciseID     pgtype.UUID
+	Position       int32
+	TargetSets     int32
+	TargetReps     string
+	TargetWeightKg pgtype.Numeric
+	RestSeconds    pgtype.Int4
+	Notes          string
+	CreatedAt      pgtype.Timestamptz
+}
+
+type PlanSession struct {
+	ID                   pgtype.UUID
+	CoachClientID        pgtype.UUID
+	Position             int32
+	Title                string
+	Notes                string
+	Status               SessionStatus
+	VisibleFrom          pgtype.Timestamptz
+	CompletedAt          pgtype.Timestamptz
+	AuthorID             pgtype.UUID
+	AuthorKind           ActorKind
+	DraftID              pgtype.UUID
+	ApprovedBy           pgtype.UUID
+	EditedBeforeApproval bool
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+}
+
+type SessionLog struct {
+	ID          pgtype.UUID
+	SessionID   pgtype.UUID
+	ClientID    pgtype.UUID
+	StartedAt   pgtype.Timestamptz
+	CompletedAt pgtype.Timestamptz
+	Notes       string
+	CreatedAt   pgtype.Timestamptz
+}
+
+type SetLog struct {
+	ID              pgtype.UUID
+	SessionLogID    pgtype.UUID
+	ExerciseID      pgtype.UUID
+	SetNumber       int32
+	Reps            pgtype.Int4
+	WeightKg        pgtype.Numeric
+	DurationSeconds pgtype.Int4
+	Rpe             pgtype.Numeric
+	CreatedAt       pgtype.Timestamptz
 }
