@@ -59,10 +59,10 @@ func TestProfileService_VersioningConcurrencyAndPagination(t *testing.T) {
 	if _, err := svc.GetLatest(ctx, coach, "bad"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("GetLatest bad = %v", err)
 	}
-	if _, err := svc.PatchProfile(ctx, coach, "bad", profile.PatchInput{}); !errors.Is(err, domain.ErrNotFound) {
+	if _, _, err := svc.PatchProfile(ctx, coach, "bad", profile.PatchInput{}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("PatchProfile bad = %v", err)
 	}
-	if _, err := svc.PatchProfile(ctx, coach, linkID, profile.PatchInput{BaseVersion: -1}); !errors.Is(err, domain.ErrValidation) {
+	if _, _, err := svc.PatchProfile(ctx, coach, linkID, profile.PatchInput{BaseVersion: -1}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("PatchProfile negative base_version = %v", err)
 	}
 
@@ -72,28 +72,28 @@ func TestProfileService_VersioningConcurrencyAndPagination(t *testing.T) {
 		t.Fatalf("GetLatest v0 = (%+v, %v)", v0, err)
 	}
 
-	// Assistant draft mode forbidden in S3; client summary forbidden (R-CP3).
+	// Assistant draft mode creates a pending profile_update draft (R-D1); client summary forbidden (R-CP3).
 	summary := "Coach summary"
-	if _, err := svc.PatchProfile(ctx, asst, linkID, profile.PatchInput{BaseVersion: 0, Summary: &summary}); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("assistant PatchProfile = %v", err)
+	if _, dr, err := svc.PatchProfile(ctx, asst, linkID, profile.PatchInput{BaseVersion: 0, Summary: &summary, DraftRationale: "intake"}); err != nil || dr == nil || dr.Kind != "profile_update" {
+		t.Fatalf("assistant PatchProfile = (%+v, %v), want pending draft", dr, err)
 	}
-	if _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 0, Summary: &summary}); !errors.Is(err, domain.ErrForbidden) {
+	if _, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 0, Summary: &summary}); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("client summary PatchProfile = %v", err)
 	}
 
 	// Client writes v1, coach writes v2 with partial merge.
 	goals := "Run 10k"
-	v1, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 0, Goals: &goals})
-	if err != nil || v1.Version != 1 || v1.Goals != goals {
-		t.Fatalf("PatchProfile v1 = (%+v, %v)", v1, err)
+	v1, dr, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 0, Goals: &goals})
+	if err != nil || dr != nil || v1.Version != 1 || v1.Goals != goals {
+		t.Fatalf("PatchProfile v1 = (%+v, %+v, %v)", v1, dr, err)
 	}
-	if _, err := svc.PatchProfile(ctx, coach, linkID, profile.PatchInput{BaseVersion: 0, Summary: &summary}); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := svc.PatchProfile(ctx, coach, linkID, profile.PatchInput{BaseVersion: 0, Summary: &summary}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("stale base_version = %v, want ErrConflict", err)
 	}
 	clk.Advance(time.Minute)
-	v2, err := svc.PatchProfile(ctx, coach, linkID, profile.PatchInput{BaseVersion: 1, Summary: &summary})
-	if err != nil || v2.Version != 2 || v2.Goals != goals || v2.Summary != summary {
-		t.Fatalf("PatchProfile v2 = (%+v, %v)", v2, err)
+	v2, dr, err := svc.PatchProfile(ctx, coach, linkID, profile.PatchInput{BaseVersion: 1, Summary: &summary})
+	if err != nil || dr != nil || v2.Version != 2 || v2.Goals != goals || v2.Summary != summary {
+		t.Fatalf("PatchProfile v2 = (%+v, %+v, %v)", v2, dr, err)
 	}
 
 	// Client cannot list version history; coach can paginate with cursor.

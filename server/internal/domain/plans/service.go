@@ -1,9 +1,12 @@
 package plans
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/provenance"
 )
@@ -91,19 +95,35 @@ type ExerciseInput struct {
 
 // CreateSessionInput holds parameters for POST /v1/links/{link_id}/sessions.
 type CreateSessionInput struct {
-	Title     string
-	Notes     string
-	Position  *int32
-	Exercises []ExerciseInput
+	Title          string
+	Notes          string
+	Position       *int32
+	Exercises      []ExerciseInput
+	DraftRationale string
 }
 
 // UpdateSessionInput holds partial fields for PATCH /v1/sessions/{id}.
 type UpdateSessionInput struct {
-	Title        *string
-	Notes        *string
-	Position     *int32
-	Exercises    []ExerciseInput
-	HasExercises bool
+	Title          *string
+	Notes          *string
+	Position       *int32
+	Exercises      []ExerciseInput
+	HasExercises   bool
+	DraftRationale string
+}
+
+type sessionCreateDraftPayload struct {
+	Title     string          `json:"title"`
+	Notes     string          `json:"notes,omitempty"`
+	Position  *int32          `json:"position,omitempty"`
+	Exercises []ExerciseInput `json:"exercises"`
+}
+
+type sessionUpdateDraftPayload struct {
+	Title     *string          `json:"title,omitempty"`
+	Notes     *string          `json:"notes,omitempty"`
+	Position  *int32           `json:"position,omitempty"`
+	Exercises *[]ExerciseInput `json:"exercises,omitempty"`
 }
 
 // GetMySessions returns visible queued sessions in position order plus next_reveal_at (R-Q9, R-X4).
@@ -189,26 +209,20 @@ func (s *Service) ListLinkSessions(ctx context.Context, caller db.Actor, linkIDS
 }
 
 // CreateSession creates a queued session, reconciles the reveal window, and emits events (R-Q1, R-Q3, R-Q8, R-Q10).
-func (s *Service) CreateSession(ctx context.Context, caller db.Actor, linkIDStr string, in CreateSessionInput) (SessionView, error) {
+// When called by an assistant, stores a pending session_create draft instead and returns it (R-D1).
+func (s *Service) CreateSession(ctx context.Context, caller db.Actor, linkIDStr string, in CreateSessionInput) (SessionView, *drafts.DraftView, error) {
 	linkID, err := db.ParseUUID(linkIDStr)
 	if err != nil {
-		return SessionView{}, domain.ErrNotFound
+		return SessionView{}, nil, domain.ErrNotFound
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" || len(title) > 200 {
-		return SessionView{}, domain.ValidationError("title", "must be between 1 and 200 characters")
-	}
-	if in.Position != nil && *in.Position < 1 {
-		return SessionView{}, domain.ValidationError("position", "must be >= 1")
-	}
-	parsedExs, err := validateExercises(in.Exercises)
+	title, parsedExs, err := validateCreateSessionInput(in)
 	if err != nil {
-		return SessionView{}, err
+		return SessionView{}, nil, err
 	}
 
 	now := s.clock.Now().UTC()
-	nowTS := db.Timestamptz(now)
 	var createdView SessionView
+	var draftView *drafts.DraftView
 	var emitted []db.InsertEventRow
 
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
@@ -217,102 +231,165 @@ func (s *Service) CreateSession(ctx context.Context, caller db.Actor, linkIDStr 
 			return txErr
 		}
 		if res.Decision == access.Draft {
-			return fmt.Errorf("%w: assistant drafts are implemented in S4", domain.ErrForbidden)
-		}
-
-		link, txErr := q.LockCoachClient(ctx, linkID)
-		if txErr != nil {
-			return fmt.Errorf("lock coach_client: %w", txErr)
-		}
-
-		queued, txErr := q.ListQueuedSessionsByLink(ctx, linkID)
-		if txErr != nil {
-			return fmt.Errorf("list queued sessions: %w", txErr)
-		}
-
-		// Verify all referenced exercises exist.
-		for _, ex := range parsedExs {
-			if _, txErr = q.GetExerciseByID(ctx, ex.exerciseID); txErr != nil {
-				if errors.Is(txErr, pgx.ErrNoRows) {
-					return domain.ValidationErrorf("exercises", "exercise %s not found", db.UUIDString(ex.exerciseID))
-				}
-				return fmt.Errorf("verify exercise: %w", txErr)
+			if txErr = verifyExercisesExist(ctx, q, parsedExs); txErr != nil {
+				return txErr
 			}
-		}
-
-		prov := provenance.Direct(caller)
-		created, txErr := q.CreatePlanSession(ctx, db.CreatePlanSessionParams{
-			CoachClientID:        linkID,
-			Position:             int32(len(queued) + 1),
-			Title:                title,
-			Notes:                strings.TrimSpace(in.Notes),
-			VisibleFrom:          pgtype.Timestamptz{},
-			AuthorID:             prov.AuthorID,
-			AuthorKind:           prov.AuthorKind,
-			DraftID:              prov.DraftID,
-			ApprovedBy:           prov.ApprovedBy,
-			EditedBeforeApproval: prov.EditedBeforeApproval,
-			CreatedAt:            nowTS,
-		})
-		if txErr != nil {
-			return fmt.Errorf("create plan session: %w", txErr)
-		}
-
-		for i, ex := range parsedExs {
-			if _, txErr = q.InsertPlanExercise(ctx, db.InsertPlanExerciseParams{
-				SessionID:      created.ID,
-				ExerciseID:     ex.exerciseID,
-				Position:       int32(i + 1),
-				TargetSets:     ex.targetSets,
-				TargetReps:     ex.targetReps,
-				TargetWeightKg: ex.targetWeightKg,
-				RestSeconds:    ex.restSeconds,
-				Notes:          ex.notes,
-				CreatedAt:      nowTS,
-			}); txErr != nil {
-				return fmt.Errorf("insert plan exercise: %w", txErr)
+			exsPayload := in.Exercises
+			if exsPayload == nil {
+				exsPayload = []ExerciseInput{}
 			}
+			dv, evs, txErr := drafts.CreateTx(ctx, q, s.clock, drafts.CreateTxParams{
+				LinkID:    linkID,
+				CreatedBy: caller.ID,
+				Kind:      db.DraftKindSessionCreate,
+				Payload: sessionCreateDraftPayload{
+					Title:     title,
+					Notes:     strings.TrimSpace(in.Notes),
+					Position:  in.Position,
+					Exercises: exsPayload,
+				},
+				Rationale: in.DraftRationale,
+			})
+			if txErr != nil {
+				return txErr
+			}
+			draftView = &dv
+			emitted = append(emitted, evs...)
+			return nil
 		}
 
-		items := InsertItem(toQueueItems(queued), QueueItem{ID: db.UUIDString(created.ID)}, in.Position)
-		rec, lowEvs, txErr := applyReconcileTx(ctx, q, s.clock, link, items, now)
+		view, evs, txErr := s.createSessionTx(ctx, q, linkID, caller.ID, title, strings.TrimSpace(in.Notes), in.Position, parsedExs, provenance.Direct(caller), now)
 		if txErr != nil {
 			return txErr
 		}
-
-		refreshed, txErr := q.GetPlanSessionByID(ctx, created.ID)
-		if txErr != nil {
-			return fmt.Errorf("reload created session: %w", txErr)
-		}
-		isVisible := ClassifyVisibility(db.TimePtr(refreshed.VisibleFrom), now) == VisibilityVisible
-
-		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
-			Type:        events.TypeSessionCreated,
-			LinkID:      linkID,
-			ActorID:     caller.ID,
-			SubjectType: "session",
-			SubjectID:   created.ID,
-			Payload:     map[string]any{"visible": isVisible},
-		})
-		if txErr != nil {
-			return txErr
-		}
-		emitted = append(emitted, ev)
-		emitted = append(emitted, lowEvs...)
-
-		_ = rec
-		views, txErr := HydrateSessions(ctx, q, []db.PlanSession{refreshed}, now, true)
-		if txErr != nil {
-			return txErr
-		}
-		createdView = views[0]
+		createdView = view
+		emitted = append(emitted, evs...)
 		return nil
 	})
 	if err != nil {
-		return SessionView{}, err
+		return SessionView{}, nil, err
 	}
 	s.dispatcher.Dispatch(ctx, emitted)
-	return createdView, nil
+	return createdView, draftView, nil
+}
+
+// PublishCreateSessionDraftTx executes a session_create draft inside the draft approval transaction (R-D3).
+func (s *Service) PublishCreateSessionDraftTx(ctx context.Context, q *db.Queries, link db.CoachClient, _ db.Draft, payload json.RawMessage, prov provenance.Fields) (drafts.PublishResult, error) {
+	var p sessionCreateDraftPayload
+	if err := decodeStrictJSON(payload, &p); err != nil {
+		return drafts.PublishResult{}, err
+	}
+	in := CreateSessionInput{
+		Title:     p.Title,
+		Notes:     p.Notes,
+		Position:  p.Position,
+		Exercises: p.Exercises,
+	}
+	title, parsedExs, err := validateCreateSessionInput(in)
+	if err != nil {
+		return drafts.PublishResult{}, err
+	}
+	now := s.clock.Now().UTC()
+	view, evs, err := s.createSessionTx(ctx, q, link.ID, prov.ApprovedBy, title, strings.TrimSpace(in.Notes), in.Position, parsedExs, prov, now)
+	if err != nil {
+		return drafts.PublishResult{}, err
+	}
+	pubID, _ := db.ParseUUID(view.ID)
+	return drafts.PublishResult{
+		PublishedID: pubID,
+		Published:   view,
+		Events:      evs,
+	}, nil
+}
+
+func (s *Service) createSessionTx(
+	ctx context.Context,
+	q *db.Queries,
+	linkID pgtype.UUID,
+	eventActorID pgtype.UUID,
+	title string,
+	notes string,
+	position *int32,
+	parsedExs []validatedExercise,
+	prov provenance.Fields,
+	now time.Time,
+) (SessionView, []db.InsertEventRow, error) {
+	nowTS := db.Timestamptz(now)
+	link, err := q.LockCoachClient(ctx, linkID)
+	if err != nil {
+		return SessionView{}, nil, fmt.Errorf("lock coach_client: %w", err)
+	}
+	queued, err := q.ListQueuedSessionsByLink(ctx, linkID)
+	if err != nil {
+		return SessionView{}, nil, fmt.Errorf("list queued sessions: %w", err)
+	}
+	if err := verifyExercisesExist(ctx, q, parsedExs); err != nil {
+		return SessionView{}, nil, err
+	}
+
+	created, err := q.CreatePlanSession(ctx, db.CreatePlanSessionParams{
+		CoachClientID:        linkID,
+		Position:             int32(len(queued) + 1),
+		Title:                title,
+		Notes:                notes,
+		VisibleFrom:          pgtype.Timestamptz{},
+		AuthorID:             prov.AuthorID,
+		AuthorKind:           prov.AuthorKind,
+		DraftID:              prov.DraftID,
+		ApprovedBy:           prov.ApprovedBy,
+		EditedBeforeApproval: prov.EditedBeforeApproval,
+		CreatedAt:            nowTS,
+	})
+	if err != nil {
+		return SessionView{}, nil, fmt.Errorf("create plan session: %w", err)
+	}
+
+	for i, ex := range parsedExs {
+		if _, err = q.InsertPlanExercise(ctx, db.InsertPlanExerciseParams{
+			SessionID:      created.ID,
+			ExerciseID:     ex.exerciseID,
+			Position:       int32(i + 1),
+			TargetSets:     ex.targetSets,
+			TargetReps:     ex.targetReps,
+			TargetWeightKg: ex.targetWeightKg,
+			RestSeconds:    ex.restSeconds,
+			Notes:          ex.notes,
+			CreatedAt:      nowTS,
+		}); err != nil {
+			return SessionView{}, nil, fmt.Errorf("insert plan exercise: %w", err)
+		}
+	}
+
+	items := InsertItem(toQueueItems(queued), QueueItem{ID: db.UUIDString(created.ID)}, position)
+	_, lowEvs, err := applyReconcileTx(ctx, q, s.clock, link, items, now)
+	if err != nil {
+		return SessionView{}, nil, err
+	}
+
+	refreshed, err := q.GetPlanSessionByID(ctx, created.ID)
+	if err != nil {
+		return SessionView{}, nil, fmt.Errorf("reload created session: %w", err)
+	}
+	isVisible := ClassifyVisibility(db.TimePtr(refreshed.VisibleFrom), now) == VisibilityVisible
+
+	ev, err := events.Append(ctx, q, s.clock, events.NewEvent{
+		Type:        events.TypeSessionCreated,
+		LinkID:      linkID,
+		ActorID:     eventActorID,
+		SubjectType: "session",
+		SubjectID:   created.ID,
+		Payload:     map[string]any{"visible": isVisible},
+	})
+	if err != nil {
+		return SessionView{}, nil, err
+	}
+	emitted := append([]db.InsertEventRow{ev}, lowEvs...)
+
+	views, err := HydrateSessions(ctx, q, []db.PlanSession{refreshed}, now, true)
+	if err != nil {
+		return SessionView{}, nil, err
+	}
+	return views[0], emitted, nil
 }
 
 // GetSession returns one session if visible to the caller (R-Q5, R-X1, R-X4).
@@ -351,31 +428,20 @@ func (s *Service) GetSession(ctx context.Context, caller db.Actor, sessionIDStr 
 }
 
 // UpdateSession edits a queued session (R-Q6, R-Q7).
-func (s *Service) UpdateSession(ctx context.Context, caller db.Actor, sessionIDStr string, in UpdateSessionInput) (SessionView, error) {
+// When called by an assistant, stores a pending session_update draft targeting sessionID and returns it (R-D1, R-D2).
+func (s *Service) UpdateSession(ctx context.Context, caller db.Actor, sessionIDStr string, in UpdateSessionInput) (SessionView, *drafts.DraftView, error) {
 	sessionID, err := db.ParseUUID(sessionIDStr)
 	if err != nil {
-		return SessionView{}, domain.ErrNotFound
+		return SessionView{}, nil, domain.ErrNotFound
 	}
-	if in.Title != nil {
-		t := strings.TrimSpace(*in.Title)
-		if t == "" || len(t) > 200 {
-			return SessionView{}, domain.ValidationError("title", "must be between 1 and 200 characters")
-		}
-	}
-	if in.Position != nil && *in.Position < 1 {
-		return SessionView{}, domain.ValidationError("position", "must be >= 1")
-	}
-	var parsedExs []validatedExercise
-	if in.HasExercises {
-		parsedExs, err = validateExercises(in.Exercises)
-		if err != nil {
-			return SessionView{}, err
-		}
+	parsedExs, err := validateUpdateSessionInput(in)
+	if err != nil {
+		return SessionView{}, nil, err
 	}
 
 	now := s.clock.Now().UTC()
-	nowTS := db.Timestamptz(now)
 	var updatedView SessionView
+	var draftView *drafts.DraftView
 	var emitted []db.InsertEventRow
 
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
@@ -390,126 +456,219 @@ func (s *Service) UpdateSession(ctx context.Context, caller db.Actor, sessionIDS
 		if txErr != nil {
 			return txErr
 		}
-		if res.Decision == access.Draft {
-			return fmt.Errorf("%w: assistant drafts are implemented in S4", domain.ErrForbidden)
-		}
 		// R-Q6: completed and skipped sessions cannot be edited (409).
 		if row.Status != db.SessionStatusQueued {
 			return fmt.Errorf("%w: cannot edit a %s session", domain.ErrConflict, row.Status)
 		}
 
-		link, txErr := q.LockCoachClient(ctx, row.CoachClientID)
-		if txErr != nil {
-			return fmt.Errorf("lock link: %w", txErr)
-		}
-
-		title := row.Title
-		if in.Title != nil {
-			title = strings.TrimSpace(*in.Title)
-		}
-		notes := row.Notes
-		if in.Notes != nil {
-			notes = strings.TrimSpace(*in.Notes)
-		}
-
-		prov := provenance.Direct(caller)
-		if _, txErr = q.UpdatePlanSessionDetails(ctx, db.UpdatePlanSessionDetailsParams{
-			ID:                   row.ID,
-			Title:                title,
-			Notes:                notes,
-			AuthorID:             prov.AuthorID,
-			AuthorKind:           prov.AuthorKind,
-			DraftID:              prov.DraftID,
-			ApprovedBy:           prov.ApprovedBy,
-			EditedBeforeApproval: prov.EditedBeforeApproval,
-			UpdatedAt:            nowTS,
-		}); txErr != nil {
-			return fmt.Errorf("update session details: %w", txErr)
-		}
-
-		if in.HasExercises {
-			for _, ex := range parsedExs {
-				if _, txErr = q.GetExerciseByID(ctx, ex.exerciseID); txErr != nil {
-					if errors.Is(txErr, pgx.ErrNoRows) {
-						return domain.ValidationErrorf("exercises", "exercise %s not found", db.UUIDString(ex.exerciseID))
-					}
-					return fmt.Errorf("verify exercise: %w", txErr)
+		if res.Decision == access.Draft {
+			if in.HasExercises {
+				if txErr = verifyExercisesExist(ctx, q, parsedExs); txErr != nil {
+					return txErr
 				}
 			}
-			if txErr = q.DeletePlanExercisesBySession(ctx, row.ID); txErr != nil {
-				return fmt.Errorf("clear session exercises: %w", txErr)
+			payload := sessionUpdateDraftPayload{
+				Title:    in.Title,
+				Notes:    in.Notes,
+				Position: in.Position,
 			}
-			for i, ex := range parsedExs {
-				if _, txErr = q.InsertPlanExercise(ctx, db.InsertPlanExerciseParams{
-					SessionID:      row.ID,
-					ExerciseID:     ex.exerciseID,
-					Position:       int32(i + 1),
-					TargetSets:     ex.targetSets,
-					TargetReps:     ex.targetReps,
-					TargetWeightKg: ex.targetWeightKg,
-					RestSeconds:    ex.restSeconds,
-					Notes:          ex.notes,
-					CreatedAt:      nowTS,
-				}); txErr != nil {
-					return fmt.Errorf("insert plan exercise: %w", txErr)
+			if in.HasExercises {
+				exsCopy := in.Exercises
+				if exsCopy == nil {
+					exsCopy = []ExerciseInput{}
 				}
+				payload.Exercises = &exsCopy
 			}
-		}
-
-		if in.Position != nil {
-			queued, txErr := q.ListQueuedSessionsByLink(ctx, row.CoachClientID)
-			if txErr != nil {
-				return fmt.Errorf("list queued sessions: %w", txErr)
-			}
-			items := toQueueItems(queued)
-			idStr := db.UUIDString(row.ID)
-			var targetItem QueueItem
-			for _, it := range items {
-				if it.ID == idStr {
-					targetItem = it
-					break
-				}
-			}
-			without, _ := RemoveItem(items, idStr)
-			moved := InsertItem(without, targetItem, in.Position)
-			_, lowEvs, txErr := applyReconcileTx(ctx, q, s.clock, link, moved, now)
+			dv, evs, txErr := drafts.CreateTx(ctx, q, s.clock, drafts.CreateTxParams{
+				LinkID:    row.CoachClientID,
+				CreatedBy: caller.ID,
+				Kind:      db.DraftKindSessionUpdate,
+				TargetID:  row.ID,
+				Payload:   payload,
+				Rationale: in.DraftRationale,
+			})
 			if txErr != nil {
 				return txErr
 			}
-			emitted = append(emitted, lowEvs...)
+			draftView = &dv
+			emitted = append(emitted, evs...)
+			return nil
 		}
 
-		refreshed, txErr := q.GetPlanSessionByID(ctx, row.ID)
-		if txErr != nil {
-			return fmt.Errorf("reload updated session: %w", txErr)
-		}
-		// R-Q7: editing a visible session emits session.updated with visible_to_client: true.
-		visibleToClient := ClassifyVisibility(db.TimePtr(refreshed.VisibleFrom), now) == VisibilityVisible
-		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
-			Type:        events.TypeSessionUpdated,
-			LinkID:      row.CoachClientID,
-			ActorID:     caller.ID,
-			SubjectType: "session",
-			SubjectID:   row.ID,
-			Payload:     map[string]any{"visible_to_client": visibleToClient},
-		})
+		view, evs, txErr := s.updateSessionTx(ctx, q, row, caller.ID, in, parsedExs, provenance.Direct(caller), now)
 		if txErr != nil {
 			return txErr
 		}
-		emitted = append(emitted, ev)
-
-		views, txErr := HydrateSessions(ctx, q, []db.PlanSession{refreshed}, now, true)
-		if txErr != nil {
-			return txErr
-		}
-		updatedView = views[0]
+		updatedView = view
+		emitted = append(emitted, evs...)
 		return nil
 	})
 	if err != nil {
-		return SessionView{}, err
+		return SessionView{}, nil, err
 	}
 	s.dispatcher.Dispatch(ctx, emitted)
-	return updatedView, nil
+	return updatedView, draftView, nil
+}
+
+// PublishUpdateSessionDraftTx executes a session_update draft inside the draft approval transaction (R-D3, R-D4).
+func (s *Service) PublishUpdateSessionDraftTx(ctx context.Context, q *db.Queries, _ db.CoachClient, d db.Draft, payload json.RawMessage, prov provenance.Fields) (drafts.PublishResult, error) {
+	if !d.TargetID.Valid {
+		return drafts.PublishResult{}, fmt.Errorf("%w: draft missing target session", domain.ErrConflict)
+	}
+	var p sessionUpdateDraftPayload
+	if err := decodeStrictJSON(payload, &p); err != nil {
+		return drafts.PublishResult{}, err
+	}
+	in := UpdateSessionInput{
+		Title:    p.Title,
+		Notes:    p.Notes,
+		Position: p.Position,
+	}
+	if p.Exercises != nil {
+		in.HasExercises = true
+		in.Exercises = *p.Exercises
+	}
+	parsedExs, err := validateUpdateSessionInput(in)
+	if err != nil {
+		return drafts.PublishResult{}, err
+	}
+
+	row, err := q.GetPlanSessionByID(ctx, d.TargetID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// R-D4: target session was deleted -> 409 conflict so draft stays pending.
+			return drafts.PublishResult{}, fmt.Errorf("%w: target session no longer exists", domain.ErrConflict)
+		}
+		return drafts.PublishResult{}, fmt.Errorf("load draft target session: %w", err)
+	}
+	// R-D4 / R-Q6: target session completed or skipped -> 409 conflict so draft stays pending.
+	if row.Status != db.SessionStatusQueued {
+		return drafts.PublishResult{}, fmt.Errorf("%w: cannot edit a %s session", domain.ErrConflict, row.Status)
+	}
+
+	now := s.clock.Now().UTC()
+	view, evs, err := s.updateSessionTx(ctx, q, row, prov.ApprovedBy, in, parsedExs, prov, now)
+	if err != nil {
+		return drafts.PublishResult{}, err
+	}
+	return drafts.PublishResult{
+		PublishedID: row.ID,
+		Published:   view,
+		Events:      evs,
+	}, nil
+}
+
+func (s *Service) updateSessionTx(
+	ctx context.Context,
+	q *db.Queries,
+	row db.PlanSession,
+	eventActorID pgtype.UUID,
+	in UpdateSessionInput,
+	parsedExs []validatedExercise,
+	prov provenance.Fields,
+	now time.Time,
+) (SessionView, []db.InsertEventRow, error) {
+	nowTS := db.Timestamptz(now)
+	link, err := q.LockCoachClient(ctx, row.CoachClientID)
+	if err != nil {
+		return SessionView{}, nil, fmt.Errorf("lock link: %w", err)
+	}
+
+	title := row.Title
+	if in.Title != nil {
+		title = strings.TrimSpace(*in.Title)
+	}
+	notes := row.Notes
+	if in.Notes != nil {
+		notes = strings.TrimSpace(*in.Notes)
+	}
+
+	if _, err = q.UpdatePlanSessionDetails(ctx, db.UpdatePlanSessionDetailsParams{
+		ID:                   row.ID,
+		Title:                title,
+		Notes:                notes,
+		AuthorID:             prov.AuthorID,
+		AuthorKind:           prov.AuthorKind,
+		DraftID:              prov.DraftID,
+		ApprovedBy:           prov.ApprovedBy,
+		EditedBeforeApproval: prov.EditedBeforeApproval,
+		UpdatedAt:            nowTS,
+	}); err != nil {
+		return SessionView{}, nil, fmt.Errorf("update session details: %w", err)
+	}
+
+	if in.HasExercises {
+		if err = verifyExercisesExist(ctx, q, parsedExs); err != nil {
+			return SessionView{}, nil, err
+		}
+		if err = q.DeletePlanExercisesBySession(ctx, row.ID); err != nil {
+			return SessionView{}, nil, fmt.Errorf("clear session exercises: %w", err)
+		}
+		for i, ex := range parsedExs {
+			if _, err = q.InsertPlanExercise(ctx, db.InsertPlanExerciseParams{
+				SessionID:      row.ID,
+				ExerciseID:     ex.exerciseID,
+				Position:       int32(i + 1),
+				TargetSets:     ex.targetSets,
+				TargetReps:     ex.targetReps,
+				TargetWeightKg: ex.targetWeightKg,
+				RestSeconds:    ex.restSeconds,
+				Notes:          ex.notes,
+				CreatedAt:      nowTS,
+			}); err != nil {
+				return SessionView{}, nil, fmt.Errorf("insert plan exercise: %w", err)
+			}
+		}
+	}
+
+	var emitted []db.InsertEventRow
+	if in.Position != nil {
+		queued, err := q.ListQueuedSessionsByLink(ctx, row.CoachClientID)
+		if err != nil {
+			return SessionView{}, nil, fmt.Errorf("list queued sessions: %w", err)
+		}
+		items := toQueueItems(queued)
+		idStr := db.UUIDString(row.ID)
+		var targetItem QueueItem
+		for _, it := range items {
+			if it.ID == idStr {
+				targetItem = it
+				break
+			}
+		}
+		without, _ := RemoveItem(items, idStr)
+		moved := InsertItem(without, targetItem, in.Position)
+		_, lowEvs, err := applyReconcileTx(ctx, q, s.clock, link, moved, now)
+		if err != nil {
+			return SessionView{}, nil, err
+		}
+		emitted = append(emitted, lowEvs...)
+	}
+
+	refreshed, err := q.GetPlanSessionByID(ctx, row.ID)
+	if err != nil {
+		return SessionView{}, nil, fmt.Errorf("reload updated session: %w", err)
+	}
+	// R-Q7: editing a visible session emits session.updated with visible_to_client: true.
+	visibleToClient := ClassifyVisibility(db.TimePtr(refreshed.VisibleFrom), now) == VisibilityVisible
+	ev, err := events.Append(ctx, q, s.clock, events.NewEvent{
+		Type:        events.TypeSessionUpdated,
+		LinkID:      row.CoachClientID,
+		ActorID:     eventActorID,
+		SubjectType: "session",
+		SubjectID:   row.ID,
+		Payload:     map[string]any{"visible_to_client": visibleToClient},
+	})
+	if err != nil {
+		return SessionView{}, nil, err
+	}
+	emitted = append(emitted, ev)
+
+	views, err := HydrateSessions(ctx, q, []db.PlanSession{refreshed}, now, true)
+	if err != nil {
+		return SessionView{}, nil, err
+	}
+	return views[0], emitted, nil
 }
 
 // DeleteSession deletes a queued session and reconciles the remaining queue (R-Q1, R-Q3, R-Q6, R-Q8, R-Q10).
@@ -684,11 +843,12 @@ func (s *Service) CopySession(ctx context.Context, caller db.Actor, sessionIDStr
 			Notes:          e.Notes,
 		})
 	}
-	return s.CreateSession(ctx, caller, targetLinkIDStr, CreateSessionInput{
+	created, _, err := s.CreateSession(ctx, caller, targetLinkIDStr, CreateSessionInput{
 		Title:     src.Title,
 		Notes:     src.Notes,
 		Exercises: exs,
 	})
+	return created, err
 }
 
 // ReconcileLinkQueueTx reloads queued sessions for link, applies R-Q1/R-Q2/R-Q3/R-Q8/R-Q10,
@@ -835,6 +995,61 @@ type validatedExercise struct {
 	targetWeightKg pgtype.Numeric
 	restSeconds    pgtype.Int4
 	notes          string
+}
+
+func validateCreateSessionInput(in CreateSessionInput) (string, []validatedExercise, error) {
+	title := strings.TrimSpace(in.Title)
+	if title == "" || len(title) > 200 {
+		return "", nil, domain.ValidationError("title", "must be between 1 and 200 characters")
+	}
+	if in.Position != nil && *in.Position < 1 {
+		return "", nil, domain.ValidationError("position", "must be >= 1")
+	}
+	parsedExs, err := validateExercises(in.Exercises)
+	if err != nil {
+		return "", nil, err
+	}
+	return title, parsedExs, nil
+}
+
+func validateUpdateSessionInput(in UpdateSessionInput) ([]validatedExercise, error) {
+	if in.Title != nil {
+		t := strings.TrimSpace(*in.Title)
+		if t == "" || len(t) > 200 {
+			return nil, domain.ValidationError("title", "must be between 1 and 200 characters")
+		}
+	}
+	if in.Position != nil && *in.Position < 1 {
+		return nil, domain.ValidationError("position", "must be >= 1")
+	}
+	if !in.HasExercises {
+		return nil, nil
+	}
+	return validateExercises(in.Exercises)
+}
+
+func verifyExercisesExist(ctx context.Context, q *db.Queries, parsedExs []validatedExercise) error {
+	for _, ex := range parsedExs {
+		if _, err := q.GetExerciseByID(ctx, ex.exerciseID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ValidationErrorf("exercises", "exercise %s not found", db.UUIDString(ex.exerciseID))
+			}
+			return fmt.Errorf("verify exercise: %w", err)
+		}
+	}
+	return nil
+}
+
+func decodeStrictJSON(raw []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return domain.ValidationErrorf("payload", "invalid payload: %v", err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return domain.ValidationError("payload", "unexpected trailing JSON data")
+	}
+	return nil
 }
 
 func validateExercises(exs []ExerciseInput) ([]validatedExercise, error) {

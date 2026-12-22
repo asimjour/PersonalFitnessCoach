@@ -97,6 +97,182 @@ func (ns NullActorRole) Value() (driver.Value, error) {
 	return string(ns.ActorRole), nil
 }
 
+type DraftKind string
+
+const (
+	DraftKindMessage       DraftKind = "message"
+	DraftKindVideoComment  DraftKind = "video_comment"
+	DraftKindSessionCreate DraftKind = "session_create"
+	DraftKindSessionUpdate DraftKind = "session_update"
+	DraftKindProfileUpdate DraftKind = "profile_update"
+)
+
+func (e *DraftKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DraftKind(s)
+	case string:
+		*e = DraftKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DraftKind: %T", src)
+	}
+	return nil
+}
+
+type NullDraftKind struct {
+	DraftKind DraftKind
+	Valid     bool // Valid is true if DraftKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDraftKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.DraftKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DraftKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDraftKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DraftKind), nil
+}
+
+type DraftStatus string
+
+const (
+	DraftStatusPending    DraftStatus = "pending"
+	DraftStatusApproved   DraftStatus = "approved"
+	DraftStatusRejected   DraftStatus = "rejected"
+	DraftStatusSuperseded DraftStatus = "superseded"
+)
+
+func (e *DraftStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DraftStatus(s)
+	case string:
+		*e = DraftStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DraftStatus: %T", src)
+	}
+	return nil
+}
+
+type NullDraftStatus struct {
+	DraftStatus DraftStatus
+	Valid       bool // Valid is true if DraftStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDraftStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.DraftStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DraftStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDraftStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DraftStatus), nil
+}
+
+type EscalationReason string
+
+const (
+	EscalationReasonPain         EscalationReason = "pain"
+	EscalationReasonHealth       EscalationReason = "health"
+	EscalationReasonMeeting      EscalationReason = "meeting"
+	EscalationReasonAgentRequest EscalationReason = "agent_request"
+)
+
+func (e *EscalationReason) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = EscalationReason(s)
+	case string:
+		*e = EscalationReason(s)
+	default:
+		return fmt.Errorf("unsupported scan type for EscalationReason: %T", src)
+	}
+	return nil
+}
+
+type NullEscalationReason struct {
+	EscalationReason EscalationReason
+	Valid            bool // Valid is true if EscalationReason is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullEscalationReason) Scan(value interface{}) error {
+	if value == nil {
+		ns.EscalationReason, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.EscalationReason.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullEscalationReason) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.EscalationReason), nil
+}
+
+type EscalationStatus string
+
+const (
+	EscalationStatusOpen         EscalationStatus = "open"
+	EscalationStatusAcknowledged EscalationStatus = "acknowledged"
+	EscalationStatusResolved     EscalationStatus = "resolved"
+)
+
+func (e *EscalationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = EscalationStatus(s)
+	case string:
+		*e = EscalationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for EscalationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullEscalationStatus struct {
+	EscalationStatus EscalationStatus
+	Valid            bool // Valid is true if EscalationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullEscalationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.EscalationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.EscalationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullEscalationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.EscalationStatus), nil
+}
+
 type LinkSource string
 
 const (
@@ -369,6 +545,36 @@ type Device struct {
 	Platform  string
 	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
+}
+
+type Draft struct {
+	ID            pgtype.UUID
+	CoachClientID pgtype.UUID
+	CreatedBy     pgtype.UUID
+	Kind          DraftKind
+	TargetID      pgtype.UUID
+	Payload       []byte
+	Status        DraftStatus
+	Rationale     string
+	DecidedBy     pgtype.UUID
+	DecidedAt     pgtype.Timestamptz
+	PublishedID   pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+}
+
+type Escalation struct {
+	ID             pgtype.UUID
+	CoachClientID  pgtype.UUID
+	Reason         EscalationReason
+	AssigneeID     pgtype.UUID
+	SourceType     string
+	SourceID       pgtype.UUID
+	Note           string
+	Status         EscalationStatus
+	ResolvedBy     pgtype.UUID
+	ResolutionNote string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
 }
 
 type Event struct {

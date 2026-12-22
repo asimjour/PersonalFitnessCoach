@@ -1,9 +1,12 @@
 package profile
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/provenance"
 )
@@ -56,13 +60,24 @@ type ProfileVersionPage struct {
 
 // PatchInput holds a partial profile update carrying base_version (R-CP2, R-CP4).
 type PatchInput struct {
-	BaseVersion int32
-	Goals       *string
-	Injuries    *string
-	Equipment   *string
-	Schedule    *string
-	Preferences *string
-	Summary     *string
+	BaseVersion    int32
+	Goals          *string
+	Injuries       *string
+	Equipment      *string
+	Schedule       *string
+	Preferences    *string
+	Summary        *string
+	DraftRationale string
+}
+
+type profileUpdateDraftPayload struct {
+	BaseVersion *int32  `json:"base_version"`
+	Goals       *string `json:"goals,omitempty"`
+	Injuries    *string `json:"injuries,omitempty"`
+	Equipment   *string `json:"equipment,omitempty"`
+	Schedule    *string `json:"schedule,omitempty"`
+	Preferences *string `json:"preferences,omitempty"`
+	Summary     *string `json:"summary,omitempty"`
 }
 
 type versionCursor struct {
@@ -96,17 +111,18 @@ func (s *Service) GetLatest(ctx context.Context, caller db.Actor, linkIDStr stri
 }
 
 // PatchProfile creates a new immutable profile version (R-CP1 to R-CP5).
-func (s *Service) PatchProfile(ctx context.Context, caller db.Actor, linkIDStr string, in PatchInput) (ProfileVersionView, error) {
+// When called by an assistant, stores a pending profile_update draft instead and returns it (R-D1, R-D2).
+func (s *Service) PatchProfile(ctx context.Context, caller db.Actor, linkIDStr string, in PatchInput) (ProfileVersionView, *drafts.DraftView, error) {
 	linkID, err := db.ParseUUID(linkIDStr)
 	if err != nil {
-		return ProfileVersionView{}, domain.ErrNotFound
+		return ProfileVersionView{}, nil, domain.ErrNotFound
 	}
 	if in.BaseVersion < 0 {
-		return ProfileVersionView{}, domain.ValidationError("base_version", "must be >= 0")
+		return ProfileVersionView{}, nil, domain.ValidationError("base_version", "must be >= 0")
 	}
 
-	nowTS := db.Timestamptz(s.clock.Now())
 	var out ProfileVersionView
+	var draftView *drafts.DraftView
 	var emitted []db.InsertEventRow
 
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
@@ -115,84 +131,170 @@ func (s *Service) PatchProfile(ctx context.Context, caller db.Actor, linkIDStr s
 			return txErr
 		}
 		if res.Decision == access.Draft {
-			return fmt.Errorf("%w: assistant drafts are implemented in S4", domain.ErrForbidden)
+			// Verify base_version is not already stale when creating the draft.
+			latestVer := int32(0)
+			if latest, loadErr := q.GetLatestClientProfileVersion(ctx, res.Link.ClientID); loadErr == nil {
+				latestVer = latest.Version
+			} else if !errors.Is(loadErr, pgx.ErrNoRows) {
+				return fmt.Errorf("load latest profile version: %w", loadErr)
+			}
+			if in.BaseVersion != latestVer {
+				return fmt.Errorf("%w: stale base_version %d (latest is %d)", domain.ErrConflict, in.BaseVersion, latestVer)
+			}
+			bv := in.BaseVersion
+			dv, evs, txErr := drafts.CreateTx(ctx, q, s.clock, drafts.CreateTxParams{
+				LinkID:    linkID,
+				CreatedBy: caller.ID,
+				Kind:      db.DraftKindProfileUpdate,
+				TargetID:  res.Link.ClientID,
+				Payload: profileUpdateDraftPayload{
+					BaseVersion: &bv,
+					Goals:       in.Goals,
+					Injuries:    in.Injuries,
+					Equipment:   in.Equipment,
+					Schedule:    in.Schedule,
+					Preferences: in.Preferences,
+					Summary:     in.Summary,
+				},
+				Rationale: in.DraftRationale,
+			})
+			if txErr != nil {
+				return txErr
+			}
+			draftView = &dv
+			emitted = append(emitted, evs...)
+			return nil
 		}
 		// R-CP3: clients cannot write summary (403 if present).
 		if res.Relation == access.RelationClient && in.Summary != nil {
 			return fmt.Errorf("%w: clients cannot update profile summary", domain.ErrForbidden)
 		}
 
-		// Serialize concurrent profile writes per client.
-		if _, txErr := q.LockActor(ctx, res.Link.ClientID); txErr != nil {
-			return fmt.Errorf("lock client actor: %w", txErr)
-		}
-
-		var prev db.ClientProfileVersion
-		latestVer := int32(0)
-		latest, loadErr := q.GetLatestClientProfileVersion(ctx, res.Link.ClientID)
-		if loadErr == nil {
-			prev = latest
-			latestVer = latest.Version
-		} else if !errors.Is(loadErr, pgx.ErrNoRows) {
-			return fmt.Errorf("load latest profile version: %w", loadErr)
-		}
-
-		// R-CP4: optimistic concurrency check against base_version.
-		if in.BaseVersion != latestVer {
-			return fmt.Errorf("%w: stale base_version %d (latest is %d)", domain.ErrConflict, in.BaseVersion, latestVer)
-		}
-
-		// R-CP2: partial merge keeping previous version's omitted fields.
-		goals := pickStr(in.Goals, prev.Goals)
-		injuries := pickStr(in.Injuries, prev.Injuries)
-		equipment := pickStr(in.Equipment, prev.Equipment)
-		schedule := pickStr(in.Schedule, prev.Schedule)
-		preferences := pickStr(in.Preferences, prev.Preferences)
-		summary := pickStr(in.Summary, prev.Summary)
-
-		prov := provenance.Direct(caller)
-		created, txErr := q.CreateClientProfileVersion(ctx, db.CreateClientProfileVersionParams{
-			ClientID:             res.Link.ClientID,
-			Version:              latestVer + 1,
-			Goals:                goals,
-			Injuries:             injuries,
-			Equipment:            equipment,
-			Schedule:             schedule,
-			Preferences:          preferences,
-			Summary:              summary,
-			AuthorID:             prov.AuthorID,
-			AuthorKind:           prov.AuthorKind,
-			DraftID:              prov.DraftID,
-			ApprovedBy:           prov.ApprovedBy,
-			EditedBeforeApproval: prov.EditedBeforeApproval,
-			CreatedAt:            nowTS,
-		})
-		if txErr != nil {
-			return fmt.Errorf("create client profile version: %w", txErr)
-		}
-
-		// R-CP5: emit profile.updated with the new version number.
-		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
-			Type:        events.TypeProfileUpdated,
-			LinkID:      linkID,
-			ActorID:     caller.ID,
-			SubjectType: "profile_version",
-			SubjectID:   created.ID,
-			Payload:     map[string]any{"version": created.Version},
-		})
+		view, evs, _, txErr := s.patchProfileTx(ctx, q, res.Link, caller.ID, in, provenance.Direct(caller))
 		if txErr != nil {
 			return txErr
 		}
-		emitted = append(emitted, ev)
-
-		out, txErr = hydrateVersion(ctx, q, nil, created)
-		return txErr
+		out = view
+		emitted = append(emitted, evs...)
+		return nil
 	})
 	if err != nil {
-		return ProfileVersionView{}, err
+		return ProfileVersionView{}, nil, err
 	}
 	s.dispatcher.Dispatch(ctx, emitted)
-	return out, nil
+	return out, draftView, nil
+}
+
+// PublishProfileUpdateDraftTx executes a profile_update draft inside the draft approval transaction (R-D3, R-D4).
+func (s *Service) PublishProfileUpdateDraftTx(ctx context.Context, q *db.Queries, link db.CoachClient, _ db.Draft, payload json.RawMessage, prov provenance.Fields) (drafts.PublishResult, error) {
+	var p profileUpdateDraftPayload
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		return drafts.PublishResult{}, domain.ValidationErrorf("payload", "invalid payload: %v", err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return drafts.PublishResult{}, domain.ValidationError("payload", "unexpected trailing JSON data")
+	}
+	if p.BaseVersion == nil || *p.BaseVersion < 0 {
+		return drafts.PublishResult{}, domain.ValidationError("base_version", "is required and must be >= 0")
+	}
+	in := PatchInput{
+		BaseVersion: *p.BaseVersion,
+		Goals:       p.Goals,
+		Injuries:    p.Injuries,
+		Equipment:   p.Equipment,
+		Schedule:    p.Schedule,
+		Preferences: p.Preferences,
+		Summary:     p.Summary,
+	}
+	view, evs, versionID, err := s.patchProfileTx(ctx, q, link, prov.ApprovedBy, in, prov)
+	if err != nil {
+		return drafts.PublishResult{}, err
+	}
+	return drafts.PublishResult{
+		PublishedID: versionID,
+		Published:   view,
+		Events:      evs,
+	}, nil
+}
+
+func (s *Service) patchProfileTx(
+	ctx context.Context,
+	q *db.Queries,
+	link db.CoachClient,
+	eventActorID pgtype.UUID,
+	in PatchInput,
+	prov provenance.Fields,
+) (ProfileVersionView, []db.InsertEventRow, pgtype.UUID, error) {
+	nowTS := db.Timestamptz(s.clock.Now())
+
+	// Serialize concurrent profile writes per client.
+	if _, err := q.LockActor(ctx, link.ClientID); err != nil {
+		return ProfileVersionView{}, nil, pgtype.UUID{}, fmt.Errorf("lock client actor: %w", err)
+	}
+
+	var prev db.ClientProfileVersion
+	latestVer := int32(0)
+	latest, loadErr := q.GetLatestClientProfileVersion(ctx, link.ClientID)
+	if loadErr == nil {
+		prev = latest
+		latestVer = latest.Version
+	} else if !errors.Is(loadErr, pgx.ErrNoRows) {
+		return ProfileVersionView{}, nil, pgtype.UUID{}, fmt.Errorf("load latest profile version: %w", loadErr)
+	}
+
+	// R-CP4 / R-D4: optimistic concurrency check against base_version.
+	if in.BaseVersion != latestVer {
+		return ProfileVersionView{}, nil, pgtype.UUID{}, fmt.Errorf("%w: stale base_version %d (latest is %d)", domain.ErrConflict, in.BaseVersion, latestVer)
+	}
+
+	// R-CP2: partial merge keeping previous version's omitted fields.
+	goals := pickStr(in.Goals, prev.Goals)
+	injuries := pickStr(in.Injuries, prev.Injuries)
+	equipment := pickStr(in.Equipment, prev.Equipment)
+	schedule := pickStr(in.Schedule, prev.Schedule)
+	preferences := pickStr(in.Preferences, prev.Preferences)
+	summary := pickStr(in.Summary, prev.Summary)
+
+	created, err := q.CreateClientProfileVersion(ctx, db.CreateClientProfileVersionParams{
+		ClientID:             link.ClientID,
+		Version:              latestVer + 1,
+		Goals:                goals,
+		Injuries:             injuries,
+		Equipment:            equipment,
+		Schedule:             schedule,
+		Preferences:          preferences,
+		Summary:              summary,
+		AuthorID:             prov.AuthorID,
+		AuthorKind:           prov.AuthorKind,
+		DraftID:              prov.DraftID,
+		ApprovedBy:           prov.ApprovedBy,
+		EditedBeforeApproval: prov.EditedBeforeApproval,
+		CreatedAt:            nowTS,
+	})
+	if err != nil {
+		return ProfileVersionView{}, nil, pgtype.UUID{}, fmt.Errorf("create client profile version: %w", err)
+	}
+
+	// R-CP5: emit profile.updated with the new version number.
+	ev, err := events.Append(ctx, q, s.clock, events.NewEvent{
+		Type:        events.TypeProfileUpdated,
+		LinkID:      link.ID,
+		ActorID:     eventActorID,
+		SubjectType: "profile_version",
+		SubjectID:   created.ID,
+		Payload:     map[string]any{"version": created.Version},
+	})
+	if err != nil {
+		return ProfileVersionView{}, nil, pgtype.UUID{}, err
+	}
+
+	view, err := hydrateVersion(ctx, q, nil, created)
+	if err != nil {
+		return ProfileVersionView{}, nil, pgtype.UUID{}, err
+	}
+	return view, []db.InsertEventRow{ev}, created.ID, nil
 }
 
 // ListVersions returns the version history of a client's profile (coach side only).

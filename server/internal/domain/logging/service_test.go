@@ -55,7 +55,7 @@ func TestLoggingService_ValidationPaginationAndIdempotencyConflicts(t *testing.T
 
 	var sessions []plans.SessionView
 	for i := 1; i <= 3; i++ {
-		sv, err := planSvc.CreateSession(ctx, coach, linkID, plans.CreateSessionInput{
+		sv, _, err := planSvc.CreateSession(ctx, coach, linkID, plans.CreateSessionInput{
 			Title: "Workout " + string(rune('0'+i)),
 			Exercises: []plans.ExerciseInput{{
 				ExerciseID: ex1ID, TargetSets: 3, TargetReps: "8",

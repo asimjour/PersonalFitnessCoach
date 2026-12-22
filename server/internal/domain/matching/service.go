@@ -17,6 +17,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 )
 
@@ -252,6 +253,7 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 		}
 
 		// R-M4, R-M5: linking ends any previous active link and emits link.ended in the same tx.
+		var endedLinkID pgtype.UUID
 		if hasExisting {
 			ended, txErr := q.EndActiveLinkForClient(ctx, db.EndActiveLinkForClientParams{
 				ClientID: caller.ID,
@@ -260,6 +262,7 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 			if txErr != nil {
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
+			endedLinkID = ended.ID
 			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 				Type:        events.TypeLinkEnded,
 				LinkID:      ended.ID,
@@ -283,6 +286,21 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 		})
 		if txErr != nil {
 			return fmt.Errorf("create coach_client link: %w", txErr)
+		}
+		// R-E5: if a client changes coach, open escalations move to the new assignee.
+		if endedLinkID.Valid {
+			newAssignee, _, txErr := escalations.ResolveAssigneeTx(ctx, q, resultLink)
+			if txErr != nil {
+				return txErr
+			}
+			if txErr = q.ReassignOpenEscalationsForLink(ctx, db.ReassignOpenEscalationsForLinkParams{
+				CoachClientID:   endedLinkID,
+				CoachClientID_2: resultLink.ID,
+				AssigneeID:      newAssignee,
+				UpdatedAt:       now,
+			}); txErr != nil {
+				return fmt.Errorf("reassign open escalations: %w", txErr)
+			}
 		}
 		// R-M5: linking emits link.started in the same transaction.
 		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
@@ -644,6 +662,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 			return txErr
 		}
 
+		var endedLinkID pgtype.UUID
 		if hasExisting {
 			ended, txErr := q.EndActiveLinkForClient(ctx, db.EndActiveLinkForClientParams{
 				ClientID: caller.ID,
@@ -652,6 +671,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 			if txErr != nil {
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
+			endedLinkID = ended.ID
 			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 				Type:        events.TypeLinkEnded,
 				LinkID:      ended.ID,
@@ -675,6 +695,21 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 		})
 		if txErr != nil {
 			return fmt.Errorf("create invited link: %w", txErr)
+		}
+		// R-E5: if a client changes coach, open escalations move to the new assignee.
+		if endedLinkID.Valid {
+			newAssignee, _, txErr := escalations.ResolveAssigneeTx(ctx, q, resultLink)
+			if txErr != nil {
+				return txErr
+			}
+			if txErr = q.ReassignOpenEscalationsForLink(ctx, db.ReassignOpenEscalationsForLinkParams{
+				CoachClientID:   endedLinkID,
+				CoachClientID_2: resultLink.ID,
+				AssigneeID:      newAssignee,
+				UpdatedAt:       nowTS,
+			}); txErr != nil {
+				return fmt.Errorf("reassign open escalations: %w", txErr)
+			}
 		}
 		ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 			Type:        events.TypeLinkStarted,

@@ -544,16 +544,25 @@ func (s *Service) SetCoachSupervisor(ctx context.Context, caller db.Actor, coach
 			return domain.ValidationError("supervisor_id", "supervisor must be a human coach or admin")
 		}
 
+		nowTS := db.Timestamptz(s.clock.Now())
 		updated, txErr = q.SetCoachSupervisor(ctx, db.SetCoachSupervisorParams{
 			ActorID:      coachID,
 			SupervisorID: supID,
-			UpdatedAt:    db.Timestamptz(s.clock.Now()),
+			UpdatedAt:    nowTS,
 		})
 		if txErr != nil {
 			if errors.Is(txErr, pgx.ErrNoRows) {
 				return domain.ErrNotFound
 			}
 			return fmt.Errorf("set supervisor: %w", txErr)
+		}
+		// R-E5: changing an AI coach's supervisor moves open escalations to the new supervisor.
+		if txErr = q.ReassignOpenEscalationsForAICoach(ctx, db.ReassignOpenEscalationsForAICoachParams{
+			CoachID:    coachID,
+			AssigneeID: supID,
+			UpdatedAt:  nowTS,
+		}); txErr != nil {
+			return fmt.Errorf("reassign open escalations for AI coach: %w", txErr)
 		}
 		return nil
 	})

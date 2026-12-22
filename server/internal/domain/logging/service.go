@@ -17,6 +17,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/plans"
 )
@@ -25,9 +26,10 @@ const checkInWindow = 7 * 24 * time.Hour
 
 // Service implements workout logging, skipping, check-ins, history, and progress (R-L1 to R-L6, R-I1, R-PR1).
 type Service struct {
-	pool       *pgxpool.Pool
-	clock      clock.Clock
-	dispatcher *events.Dispatcher
+	pool                  *pgxpool.Pool
+	clock                 clock.Clock
+	dispatcher            *events.Dispatcher
+	escalationMessageHook escalations.SystemMessageHook
 }
 
 // NewService constructs a logging domain service.
@@ -37,6 +39,11 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, dispatcher *events.Dispatch
 		clock:      clk,
 		dispatcher: dispatcher,
 	}
+}
+
+// SetEscalationMessageHook wires the S5 system-message writer hook for pain escalations (R-L5, R-E3).
+func (s *Service) SetEscalationMessageHook(hook escalations.SystemMessageHook) {
+	s.escalationMessageHook = hook
 }
 
 // SetLogInput describes one performed set inside a session log request.
@@ -440,7 +447,8 @@ func (s *Service) SubmitCheckIn(ctx context.Context, caller db.Actor, sessionLog
 		if txErr != nil {
 			return fmt.Errorf("load log session: %w", txErr)
 		}
-		if _, txErr := access.Check(ctx, q, caller, session.CoachClientID, access.ActionLogWorkout); txErr != nil {
+		res, txErr := access.Check(ctx, q, caller, session.CoachClientID, access.ActionLogWorkout)
+		if txErr != nil {
 			return txErr
 		}
 
@@ -507,6 +515,27 @@ func (s *Service) SubmitCheckIn(ctx context.Context, caller db.Actor, sessionLog
 			return txErr
 		}
 		emitted = append(emitted, ev)
+
+		// R-L5: a check-in with pain = true opens an escalation (reason 'pain') in the same transaction.
+		if row.Pain {
+			escNote := "Pain reported in: " + strings.Join(areas, ", ")
+			if note != "" {
+				escNote += " — " + note
+			}
+			_, escEvs, txErr := escalations.OpenTx(ctx, q, s.clock, escalations.OpenTxParams{
+				Link:        res.Link,
+				ActorID:     caller.ID,
+				Reason:      db.EscalationReasonPain,
+				SourceType:  "check_in",
+				SourceID:    row.ID,
+				Note:        escNote,
+				MessageHook: s.escalationMessageHook,
+			})
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, escEvs...)
+		}
 
 		out = toCheckInView(row)
 		created = true

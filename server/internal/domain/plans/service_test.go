@@ -98,7 +98,7 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 	if _, err := planSvc.ListLinkSessions(ctx, coach, link1ID, "bogus"); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("ListLinkSessions bad status = %v, want ErrValidation", err)
 	}
-	if _, err := planSvc.CreateSession(ctx, coach, "not-a-uuid", plans.CreateSessionInput{Title: "A"}); !errors.Is(err, domain.ErrNotFound) {
+	if _, _, err := planSvc.CreateSession(ctx, coach, "not-a-uuid", plans.CreateSessionInput{Title: "A"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("CreateSession bad link = %v, want ErrNotFound", err)
 	}
 
@@ -118,14 +118,14 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 		{Title: "Unknown ex", Exercises: []plans.ExerciseInput{{ExerciseID: uuid.NewString(), TargetSets: 3, TargetReps: "8"}}},
 	}
 	for _, tc := range badCases {
-		if _, err := planSvc.CreateSession(ctx, coach, link1ID, tc); !errors.Is(err, domain.ErrValidation) {
+		if _, _, err := planSvc.CreateSession(ctx, coach, link1ID, tc); !errors.Is(err, domain.ErrValidation) {
 			t.Fatalf("CreateSession(%q) = %v, want ErrValidation", tc.Title, err)
 		}
 	}
 
-	// Assistant draft mode returns ErrForbidden in S3.
-	if _, err := planSvc.CreateSession(ctx, asst, link1ID, plans.CreateSessionInput{Title: "Draft"}); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("assistant CreateSession = %v, want ErrForbidden", err)
+	// Assistant draft mode creates a pending draft (R-D1).
+	if _, dr, err := planSvc.CreateSession(ctx, asst, link1ID, plans.CreateSessionInput{Title: "Draft", DraftRationale: "suggested"}); err != nil || dr == nil || dr.Kind != "session_create" || dr.Rationale != "suggested" {
+		t.Fatalf("assistant CreateSession = (%+v, %v), want pending draft", dr, err)
 	}
 
 	// Create 5 sessions so #5 is hidden.
@@ -133,14 +133,14 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 	w := 60.0
 	rest := int32(90)
 	for i := 1; i <= 5; i++ {
-		sv, err := planSvc.CreateSession(ctx, coach, link1ID, plans.CreateSessionInput{
+		sv, dr, err := planSvc.CreateSession(ctx, coach, link1ID, plans.CreateSessionInput{
 			Title: "Session " + string(rune('A'+i-1)),
 			Exercises: []plans.ExerciseInput{{
 				ExerciseID: ex1ID, TargetSets: 3, TargetReps: "8", TargetWeightKg: &w, RestSeconds: &rest, Notes: "form",
 			}},
 		})
-		if err != nil {
-			t.Fatalf("create session %d: %v", i, err)
+		if err != nil || dr != nil {
+			t.Fatalf("create session %d: (%+v, %v)", i, dr, err)
 		}
 		ids = append(ids, sv.ID)
 	}
@@ -164,7 +164,7 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 	newNotes := "Updated notes"
 	newPos := int32(3)
 	w2 := 75.5
-	updated, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{
+	updated, dr, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{
 		Title:        &newTitle,
 		Notes:        &newNotes,
 		Position:     &newPos,
@@ -173,8 +173,8 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 			ExerciseID: ex2ID, TargetSets: 4, TargetReps: "6", TargetWeightKg: &w2,
 		}},
 	})
-	if err != nil {
-		t.Fatalf("UpdateSession: %v", err)
+	if err != nil || dr != nil {
+		t.Fatalf("UpdateSession: (%+v, %v)", dr, err)
 	}
 	if updated.Title != newTitle || updated.Notes != newNotes || updated.Position != 3 || len(updated.Exercises) != 1 || updated.Exercises[0].Exercise.ID != ex2ID {
 		t.Fatalf("unexpected updated session: %+v", updated)
@@ -182,22 +182,22 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 
 	// UpdateSession validation & error cases.
 	empty := "  "
-	if _, err := planSvc.UpdateSession(ctx, coach, "bad-uuid", plans.UpdateSessionInput{Title: &newTitle}); !errors.Is(err, domain.ErrNotFound) {
+	if _, _, err := planSvc.UpdateSession(ctx, coach, "bad-uuid", plans.UpdateSessionInput{Title: &newTitle}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("UpdateSession bad uuid = %v", err)
 	}
-	if _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{Title: &empty}); !errors.Is(err, domain.ErrValidation) {
+	if _, _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{Title: &empty}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("UpdateSession empty title = %v", err)
 	}
-	if _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{Position: ptrInt32(0)}); !errors.Is(err, domain.ErrValidation) {
+	if _, _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{Position: ptrInt32(0)}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("UpdateSession bad pos = %v", err)
 	}
-	if _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{
+	if _, _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{
 		HasExercises: true, Exercises: []plans.ExerciseInput{{ExerciseID: uuid.NewString(), TargetSets: 3, TargetReps: "8"}},
 	}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("UpdateSession unknown ex = %v", err)
 	}
-	if _, err := planSvc.UpdateSession(ctx, asst, ids[0], plans.UpdateSessionInput{Title: &newTitle}); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("assistant UpdateSession = %v", err)
+	if _, udr, err := planSvc.UpdateSession(ctx, asst, ids[0], plans.UpdateSessionInput{Title: &newTitle, DraftRationale: "deload"}); err != nil || udr == nil || udr.Kind != "session_update" {
+		t.Fatalf("assistant UpdateSession = (%+v, %v), want pending draft", udr, err)
 	}
 
 	// CopySession to second link + error cases.
@@ -237,7 +237,7 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("LogSession: %v", err)
 	}
-	if _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{Title: &newTitle}); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := planSvc.UpdateSession(ctx, coach, ids[0], plans.UpdateSessionInput{Title: &newTitle}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("UpdateSession completed = %v, want ErrConflict", err)
 	}
 	if err := planSvc.DeleteSession(ctx, coach, ids[0]); !errors.Is(err, domain.ErrConflict) {
