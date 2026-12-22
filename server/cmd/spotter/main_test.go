@@ -239,3 +239,71 @@ func TestSpotterCLI_S1Flow(t *testing.T) {
 		t.Fatalf("unexpected clock advance output: %s", clockOut)
 	}
 }
+
+func TestSpotterCLI_SeedDemoIdempotent(t *testing.T) {
+	api := testkit.NewAPIWithControllableClock(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("SPOTTER_CONFIG", cfgPath)
+
+	exec := func(args ...string) string {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		if err := run(args, &out, &errBuf); err != nil {
+			t.Fatalf("spotter %v failed: %v (stderr: %s)", args, err, errBuf.String())
+		}
+		return out.String()
+	}
+
+	// First run creates all demo actors, agents, links, queues, logs, check-ins, video thread, and chat.
+	out1 := exec("seed-demo", "--api", api.Server.URL)
+	if !strings.Contains(out1, "API Key — Max (AI coach): spk_") || !strings.Contains(out1, "API Key — Omid Assistant: spk_") {
+		t.Fatalf("expected printed API keys on first seed-demo run, got:\n%s", out1)
+	}
+
+	exec("login", "--profile", "admin", "--api", api.Server.URL, "--dev-uid", "admin-amir", "--email", "admin@example.com")
+	exec("login", "--profile", "sara", "--api", api.Server.URL, "--dev-uid", "coach-sara", "--email", "sara@example.com")
+
+	countActors := func() int {
+		raw := exec("--profile", "admin", "--json", "admin", "actors")
+		var page struct {
+			Items []struct{ ID string } `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(raw), &page); err != nil {
+			t.Fatalf("parse actors: %v", err)
+		}
+		return len(page.Items)
+	}
+	countSaraClients := func() int {
+		raw := exec("--profile", "sara", "--json", "clients")
+		var page struct {
+			Items []struct{ LinkID string } `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(raw), &page); err != nil {
+			t.Fatalf("parse clients: %v", err)
+		}
+		return len(page.Items)
+	}
+
+	actors1 := countActors()
+	saraClients1 := countSaraClients()
+	if actors1 != 10 {
+		// 1 admin + 2 human coaches + 2 agents + 5 clients = 10 actors.
+		t.Fatalf("expected 10 seeded actors, got %d", actors1)
+	}
+	if saraClients1 != 3 {
+		// Sara coaches Maya & Liam and supervises Max (who coaches Elena) = 3 clients visible.
+		t.Fatalf("expected 3 clients visible to Sara, got %d", saraClients1)
+	}
+
+	// Second run must not duplicate any actors, agents, links, sessions, logs, or messages!
+	out2 := exec("seed-demo", "--api", api.Server.URL)
+	if !strings.Contains(out2, "no duplicate keys created") {
+		t.Fatalf("expected second seed-demo run to skip duplicate agent creation, got:\n%s", out2)
+	}
+	if got := countActors(); got != actors1 {
+		t.Fatalf("second seed-demo changed actor count: got %d, want %d", got, actors1)
+	}
+	if got := countSaraClients(); got != saraClients1 {
+		t.Fatalf("second seed-demo changed client count: got %d, want %d", got, saraClients1)
+	}
+}

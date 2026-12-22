@@ -45,5 +45,4 @@ scenarios:
 check: lint test scenarios
 
 seed:
-	@echo "spotter seed-demo is implemented in Milestone S7."
-	@exit 1
+	cd server && go run ./cmd/spotter seed-demo --api http://localhost:8080
