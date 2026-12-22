@@ -95,6 +95,27 @@ func TestS2_PainEscalation(t *testing.T) {
 		t.Fatalf("unexpected escalation: %+v", esc)
 	}
 
+	// 1b. R-E3: system message "Flagged for your coach" appears in the conversation.
+	var msgs struct {
+		Items []struct {
+			Kind       string `json:"kind"`
+			Body       string `json:"body"`
+			Provenance struct {
+				Label string `json:"label"`
+			} `json:"provenance"`
+		} `json:"items"`
+	}
+	api.DoAs(amir, http.MethodGet, "/v1/links/"+link.ID+"/messages", nil).DecodeJSON(t, &msgs)
+	sawSysMsg := false
+	for _, m := range msgs.Items {
+		if m.Kind == "system" && m.Body == "Flagged for your coach" && m.Provenance.Label == "Spotter" {
+			sawSysMsg = true
+		}
+	}
+	if !sawSysMsg {
+		t.Fatalf("R-E3 expected system message 'Flagged for your coach' in conversation, got %+v", msgs.Items)
+	}
+
 	// 2. Sara received an escalation.opened push notification in notify.Recorder (R-E3).
 	gotEscPush := false
 	for _, m := range api.Notifier.ForActor(sara.ID) {

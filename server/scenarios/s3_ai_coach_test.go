@@ -147,4 +147,92 @@ func TestS3_AICoachWithSupervisor(t *testing.T) {
 	if last.Exercises[0].TargetWeightKg == nil || math.Abs(*last.Exercises[0].TargetWeightKg-56.25) > 0.01 {
 		t.Fatalf("expected hidden session first exercise weight 56.25 kg (62.5 * 0.9), got %v", last.Exercises[0].TargetWeightKg)
 	}
+
+	// 7. Welcome message posted by Max is labeled "Max (AI coach)" (R-P3).
+	var msgs struct {
+		Items []struct {
+			Kind       string `json:"kind"`
+			Body       string `json:"body"`
+			Provenance struct {
+				Label string `json:"label"`
+			} `json:"provenance"`
+		} `json:"items"`
+	}
+	api.DoAs(amir, http.MethodGet, "/v1/links/"+link.ID+"/messages", nil).DecodeJSON(t, &msgs)
+	sawWelcome := false
+	for _, m := range msgs.Items {
+		if m.Kind == "text" && m.Provenance.Label == "Max (AI coach)" {
+			sawWelcome = true
+		}
+	}
+	if !sawWelcome {
+		t.Fatalf("expected welcome message labeled 'Max (AI coach)', got %+v", msgs.Items)
+	}
+
+	// 8. Client requests a meeting -> escalation goes to supervisor Sara + R-E3 AI coach system message (R-MT1, R-E2, R-E3).
+	meetResp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/meetings", map[string]string{
+		"note":            "Want to review my squat form live",
+		"preferred_times": "Weekday evenings UTC",
+	})
+	if meetResp.StatusCode != http.StatusCreated {
+		t.Fatalf("R-MT1 request meeting: %d (%s)", meetResp.StatusCode, string(meetResp.Body))
+	}
+	var meeting struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	meetResp.DecodeJSON(t, &meeting)
+	if meeting.Status != "requested" {
+		t.Fatalf("expected meeting status=requested, got %q", meeting.Status)
+	}
+
+	var escList struct {
+		Items []struct {
+			Reason     string `json:"reason"`
+			AssigneeID string `json:"assignee_id"`
+			SourceType string `json:"source_type"`
+		} `json:"items"`
+	}
+	api.DoAs(sara, http.MethodGet, "/v1/escalations?status=open&link_id="+link.ID, nil).DecodeJSON(t, &escList)
+	if len(escList.Items) != 1 || escList.Items[0].Reason != "meeting" || escList.Items[0].AssigneeID != sara.ID {
+		t.Fatalf("R-MT1/R-E2 expected meeting escalation assigned to supervisor Sara, got %+v", escList.Items)
+	}
+
+	// Verify AI coach escalation system message wording (R-E3).
+	api.DoAs(amir, http.MethodGet, "/v1/links/"+link.ID+"/messages", nil).DecodeJSON(t, &msgs)
+	sawAISys := false
+	for _, m := range msgs.Items {
+		if m.Kind == "system" && m.Body == "Your coach has asked a human to take a look" {
+			sawAISys = true
+		}
+	}
+	if !sawAISys {
+		t.Fatalf("R-E3 expected AI coach escalation system message, got %+v", msgs.Items)
+	}
+
+	// 9. AI coach Max cannot schedule meetings (403); supervisor Sara schedules with Google Meet link (R-MT2).
+	schedAt := api.Clock.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)
+	if resp := api.DoAs(max, http.MethodPatch, "/v1/meetings/"+meeting.ID, map[string]any{
+		"action":       "schedule",
+		"scheduled_at": schedAt,
+		"meet_url":     "https://meet.google.com/abc-defg-hij",
+	}); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("R-MT2 expected 403 for AI coach scheduling meeting, got %d", resp.StatusCode)
+	}
+	schedResp := api.DoAs(sara, http.MethodPatch, "/v1/meetings/"+meeting.ID, map[string]any{
+		"action":       "schedule",
+		"scheduled_at": schedAt,
+		"meet_url":     "https://meet.google.com/abc-defg-hij",
+	})
+	if schedResp.StatusCode != http.StatusOK {
+		t.Fatalf("R-MT2 supervisor schedule meeting: %d (%s)", schedResp.StatusCode, string(schedResp.Body))
+	}
+	var sched struct {
+		Status  string  `json:"status"`
+		MeetURL *string `json:"meet_url"`
+	}
+	schedResp.DecodeJSON(t, &sched)
+	if sched.Status != "scheduled" || sched.MeetURL == nil || *sched.MeetURL != "https://meet.google.com/abc-defg-hij" {
+		t.Fatalf("unexpected scheduled meeting: %+v", sched)
+	}
 }

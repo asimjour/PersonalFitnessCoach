@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Spotter 24/7 API
-  version: 0.5.0
+  version: 0.6.0
   description: Server API for the Spotter 24/7 coaching platform.
 servers:
   - url: http://localhost:8080
@@ -1592,6 +1592,457 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/videos:
+    post:
+      summary: Register a pending video upload and get a signed upload URL (R-V1)
+      operationId: createVideoUpload
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVideoRequest"
+      responses:
+        "201":
+          description: Created pending video and signed upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateVideoUploadResponse"
+        "200":
+          description: Idempotent replay of existing pending video
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateVideoUploadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/videos/{id}/complete:
+    post:
+      summary: Verify uploaded video object and mark ready (R-V2)
+      operationId: completeVideoUpload
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Video marked ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Video"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/videos/{id}/download:
+    get:
+      summary: Get a 15-minute signed download URL for a ready video (R-V4)
+      operationId: getVideoDownload
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Signed download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignedDownload"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Expired"
+  /v1/links/{link_id}/video-threads:
+    post:
+      summary: Open a video feedback thread (1..5 videos, idempotent) (R-V3)
+      operationId: createVideoThread
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVideoThreadRequest"
+      responses:
+        "201":
+          description: Created video thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "200":
+          description: Idempotent replay of existing video thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      summary: List video threads for a link
+      operationId: listVideoThreads
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, answered, closed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated video threads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThreadPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/video-threads/{id}:
+    get:
+      summary: Get one video thread with videos and comments
+      operationId: getVideoThread
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Video thread details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/video-threads/{id}/comments:
+    post:
+      summary: Post a comment on a video thread (assistant writes become drafts) (R-V5, R-V6)
+      operationId: postVideoComment
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostVideoCommentRequest"
+      responses:
+        "201":
+          description: Created video comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoComment"
+        "200":
+          description: Idempotent replay of existing comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoComment"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/video-threads/{id}/close:
+    post:
+      summary: Close a video thread
+      operationId: closeVideoThread
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Closed video thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThread"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/messages:
+    get:
+      summary: List conversation messages newest first (R-C1)
+      operationId: listMessages
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Post a message in the link conversation (assistant writes become drafts) (R-C2)
+      operationId: postMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Draft-Rationale
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostMessageRequest"
+      responses:
+        "201":
+          description: Created message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "200":
+          description: Idempotent replay of existing message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "202":
+          description: Stored as a pending assistant draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/links/{link_id}/meetings:
+    post:
+      summary: Request a meeting (client; opens supervisor escalation for AI coach links) (R-MT1)
+      operationId: requestMeeting
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestMeetingRequest"
+      responses:
+        "201":
+          description: Requested meeting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meeting"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: List meetings for a link
+      operationId: listMeetings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated meetings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/meetings/{id}:
+    patch:
+      summary: Schedule, decline, or cancel a meeting (human coach, supervisor, or admin) (R-MT2)
+      operationId: updateMeeting
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeetingRequest"
+      responses:
+        "200":
+          description: Updated meeting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meeting"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
 components:
   securitySchemes:
@@ -2542,6 +2993,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Session"
             - $ref: "#/components/schemas/ProfileVersion"
+            - $ref: "#/components/schemas/Message"
+            - $ref: "#/components/schemas/VideoComment"
     CreateEscalationRequest:
       type: object
       additionalProperties: false
@@ -2608,5 +3061,268 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Escalation"
+        next_cursor:
+          type: ["string", "null"]
+    CreateVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [id, content_type, duration_ms, size_bytes]
+      properties:
+        id:
+          type: string
+        content_type:
+          type: string
+        duration_ms:
+          type: integer
+        size_bytes:
+          type: integer
+        session_log_id:
+          type: string
+        exercise_id:
+          type: string
+    SignedUpload:
+      type: object
+      additionalProperties: false
+      required: [url, method, headers, expires_at]
+      properties:
+        url:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+    SignedDownload:
+      type: object
+      additionalProperties: false
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    Video:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, content_type, duration_ms, size_bytes, status, session_log_id, exercise_id, created_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        content_type:
+          type: string
+        duration_ms:
+          type: integer
+        size_bytes:
+          type: integer
+        status:
+          type: string
+          enum: [pending, ready, failed, deleted]
+        session_log_id:
+          type: ["string", "null"]
+        exercise_id:
+          type: ["string", "null"]
+        created_at:
+          type: string
+          format: date-time
+    CreateVideoUploadResponse:
+      type: object
+      additionalProperties: false
+      required: [video, upload]
+      properties:
+        video:
+          $ref: "#/components/schemas/Video"
+        upload:
+          $ref: "#/components/schemas/SignedUpload"
+    CreateVideoThreadRequest:
+      type: object
+      additionalProperties: false
+      required: [id, video_ids]
+      properties:
+        id:
+          type: string
+        video_ids:
+          type: array
+          items:
+            type: string
+        question:
+          type: string
+    PostVideoCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        id:
+          type: string
+        video_id:
+          type: string
+        timestamp_ms:
+          type: integer
+        body:
+          type: string
+    VideoComment:
+      type: object
+      additionalProperties: false
+      required: [id, thread_id, video_id, timestamp_ms, body, provenance, created_at]
+      properties:
+        id:
+          type: string
+        thread_id:
+          type: string
+        video_id:
+          type: ["string", "null"]
+        timestamp_ms:
+          type: ["integer", "null"]
+        body:
+          type: string
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        created_at:
+          type: string
+          format: date-time
+    VideoThread:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, question, status, videos, comments, created_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        question:
+          type: string
+        status:
+          type: string
+          enum: [open, answered, closed]
+        videos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Video"
+        comments:
+          type: array
+          items:
+            $ref: "#/components/schemas/VideoComment"
+        created_at:
+          type: string
+          format: date-time
+    VideoThreadPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/VideoThread"
+        next_cursor:
+          type: ["string", "null"]
+    PostMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        id:
+          type: string
+        body:
+          type: string
+    Message:
+      type: object
+      additionalProperties: false
+      required: [id, kind, body, ref_id, provenance, created_at]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [text, video_thread, meeting, system]
+        body:
+          type: string
+        ref_id:
+          type: ["string", "null"]
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        created_at:
+          type: string
+          format: date-time
+    MessagePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        next_cursor:
+          type: ["string", "null"]
+    RequestMeetingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+        preferred_times:
+          type: string
+    UpdateMeetingRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [schedule, decline, cancel]
+        scheduled_at:
+          type: string
+          format: date-time
+        meet_url:
+          type: string
+        note:
+          type: string
+    Meeting:
+      type: object
+      additionalProperties: false
+      required: [id, link_id, requested_by, note, preferred_times, status, scheduled_at, meet_url, handled_by, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        link_id:
+          type: string
+        requested_by:
+          type: string
+        note:
+          type: string
+        preferred_times:
+          type: string
+        status:
+          type: string
+          enum: [requested, scheduled, declined, cancelled, done]
+        scheduled_at:
+          type: ["string", "null"]
+          format: date-time
+        meet_url:
+          type: ["string", "null"]
+        handled_by:
+          type: ["string", "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    MeetingPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Meeting"
         next_cursor:
           type: ["string", "null"]

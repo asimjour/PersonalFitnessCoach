@@ -125,4 +125,42 @@ func TestS5_OfflineReplay_LogsAndCheckIns(t *testing.T) {
 	if resp := api.DoAs(amir, http.MethodPost, "/v1/session-logs/"+logID+"/check-in", ciConflict); resp.StatusCode != http.StatusConflict {
 		t.Fatalf("R-I1 mismatched check-in expected 409, got %d", resp.StatusCode)
 	}
+
+	// Message idempotent replay: 201 first, 200 second, 409 on content mismatch (R-I1).
+	msgID := "22222222-2222-4222-8222-222222222501"
+	msgBody := map[string]any{"id": msgID, "body": "Offline message"}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/messages", msgBody); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("first message expected 201, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/messages", msgBody); resp.StatusCode != http.StatusOK {
+		t.Fatalf("R-I1 replay message expected 200, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/messages", map[string]any{"id": msgID, "body": "Modified"}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("R-I1 mismatched message expected 409, got %d", resp.StatusCode)
+	}
+
+	// Video + VideoThread idempotent replay: 201 first, 200 second, 409 on content mismatch (R-I1).
+	vidID := "22222222-2222-4222-8222-222222222601"
+	vidBody := map[string]any{"id": vidID, "content_type": "video/mp4", "duration_ms": 10000, "size_bytes": 1234}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/videos", vidBody); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("first video expected 201, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/videos", vidBody); resp.StatusCode != http.StatusOK {
+		t.Fatalf("R-I1 replay video expected 200, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/videos", map[string]any{"id": vidID, "content_type": "video/mp4", "duration_ms": 9999, "size_bytes": 1234}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("R-I1 mismatched video expected 409, got %d", resp.StatusCode)
+	}
+
+	thID := "22222222-2222-4222-8222-222222222701"
+	thBody := map[string]any{"id": thID, "video_ids": []string{vidID}, "question": "Check form"}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/video-threads", thBody); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("first thread expected 201, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/video-threads", thBody); resp.StatusCode != http.StatusOK {
+		t.Fatalf("R-I1 replay thread expected 200, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/video-threads", map[string]any{"id": thID, "video_ids": []string{vidID}, "question": "Changed"}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("R-I1 mismatched thread expected 409, got %d", resp.StatusCode)
+	}
 }

@@ -20,9 +20,13 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/exercises"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/logging"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/matching"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/meetings"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/messages"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/plans"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/profile"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/videos"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 // DBPinger checks database reachability (satisfied by *pgxpool.Pool).
@@ -38,6 +42,8 @@ type Dependencies struct {
 	ControllableClock *clock.Controllable
 	Authenticator     *auth.Authenticator
 	Notifier          notify.Notifier
+	Store             storage.Store
+	LocalStorage      *storage.Local
 	Logger            *slog.Logger
 	Version           string
 	PublicURL         string
@@ -72,7 +78,6 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(requestLogger(logger, clk))
 	r.Use(recoverJSON(logger))
 	r.Use(middleware.Timeout(30 * time.Second))
-	r.Use(maxBodyLimit(MaxBodyBytes))
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
@@ -83,12 +88,28 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	dispatcher := events.NewDispatcher(deps.Pool, deps.Notifier, logger)
 
+	store := deps.Store
+	if store == nil && deps.LocalStorage != nil {
+		store = deps.LocalStorage
+	}
+
+	escHook := messages.EscalationHook(clk)
 	plansSvc := plans.NewService(deps.Pool, clk, dispatcher)
 	profileSvc := profile.NewService(deps.Pool, clk, dispatcher)
+	loggingSvc := logging.NewService(deps.Pool, clk, dispatcher)
+	loggingSvc.SetEscalationMessageHook(escHook)
+	escalationsSvc := escalations.NewService(deps.Pool, clk, dispatcher)
+	escalationsSvc.SetMessageHook(escHook)
+	messagesSvc := messages.NewService(deps.Pool, clk, dispatcher)
+	videosSvc := videos.NewService(deps.Pool, clk, store, dispatcher)
+	meetingsSvc := meetings.NewService(deps.Pool, clk, dispatcher)
+
 	draftsSvc := drafts.NewService(deps.Pool, clk, dispatcher)
 	draftsSvc.RegisterPublisher(db.DraftKindSessionCreate, plansSvc.PublishCreateSessionDraftTx)
 	draftsSvc.RegisterPublisher(db.DraftKindSessionUpdate, plansSvc.PublishUpdateSessionDraftTx)
 	draftsSvc.RegisterPublisher(db.DraftKindProfileUpdate, profileSvc.PublishProfileUpdateDraftTx)
+	draftsSvc.RegisterPublisher(db.DraftKindMessage, messagesSvc.PublishMessageDraftTx)
+	draftsSvc.RegisterPublisher(db.DraftKindVideoComment, videosSvc.PublishCommentDraftTx)
 
 	h := &handlers{
 		pinger:      pinger,
@@ -100,17 +121,26 @@ func NewRouter(deps Dependencies) http.Handler {
 		exercises:   exercises.NewService(deps.Pool, clk),
 		events:      events.NewService(deps.Pool),
 		plans:       plansSvc,
-		logging:     logging.NewService(deps.Pool, clk, dispatcher),
+		logging:     loggingSvc,
 		profile:     profileSvc,
 		drafts:      draftsSvc,
-		escalations: escalations.NewService(deps.Pool, clk, dispatcher),
+		escalations: escalationsSvc,
+		messages:    messagesSvc,
+		videos:      videosSvc,
+		meetings:    meetingsSvc,
 	}
 
 	r.Get("/healthz", h.healthz)
 	// Cloud Run's Google Front End reserves /healthz on *.run.app; /health serves the same check.
 	r.Get("/health", h.healthz)
 
+	// Local/test signed object storage endpoint (mounted outside 1 MiB JSON body limit).
+	if deps.LocalStorage != nil {
+		r.Handle("/dev-storage/*", deps.LocalStorage.Handler())
+	}
+
 	r.Route("/v1", func(r chi.Router) {
+		r.Use(maxBodyLimit(MaxBodyBytes))
 		r.Use(requireAuth(deps.Authenticator))
 
 		// Time
@@ -184,6 +214,25 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/links/{link_id}/escalations", h.createEscalation)
 		r.Get("/escalations", h.listEscalations)
 		r.Patch("/escalations/{id}", h.updateEscalation)
+
+		// Videos & feedback threads
+		r.Post("/videos", h.createVideoUpload)
+		r.Post("/videos/{id}/complete", h.completeVideoUpload)
+		r.Get("/videos/{id}/download", h.getVideoDownload)
+		r.Post("/links/{link_id}/video-threads", h.createVideoThread)
+		r.Get("/links/{link_id}/video-threads", h.listVideoThreads)
+		r.Get("/video-threads/{id}", h.getVideoThread)
+		r.Post("/video-threads/{id}/comments", h.postVideoComment)
+		r.Post("/video-threads/{id}/close", h.closeVideoThread)
+
+		// Conversation messages
+		r.Get("/links/{link_id}/messages", h.listMessages)
+		r.Post("/links/{link_id}/messages", h.postMessage)
+
+		// Meetings
+		r.Post("/links/{link_id}/meetings", h.requestMeeting)
+		r.Get("/links/{link_id}/meetings", h.listMeetings)
+		r.Patch("/meetings/{id}", h.updateMeeting)
 	})
 
 	return r
@@ -203,6 +252,9 @@ type handlers struct {
 	profile     *profile.Service
 	drafts      *drafts.Service
 	escalations *escalations.Service
+	messages    *messages.Service
+	videos      *videos.Service
+	meetings    *meetings.Service
 }
 
 type healthResponse struct {

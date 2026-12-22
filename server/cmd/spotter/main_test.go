@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -191,6 +192,41 @@ func TestSpotterCLI_S1Flow(t *testing.T) {
 	if out := exec("--profile", "sara", "escalations", "resolve", "--note", "Cleared after form check", esc.ID); !strings.Contains(out, "resolved") {
 		t.Fatalf("unexpected resolve output: %s", out)
 	}
+
+	// 5e. S5 CLI flow: say, messages, upload, thread, comment, meeting.
+	exec("--profile", "amir", "say", "--link", amirMe.Link.ID, "Hello from CLI")
+	if out := exec("--profile", "sara", "messages", "--link", amirMe.Link.ID); !strings.Contains(out, "Hello from CLI") {
+		t.Fatalf("expected CLI message in messages output: %s", out)
+	}
+	clipPath := filepath.Join(t.TempDir(), "clip.mp4")
+	if err := os.WriteFile(clipPath, []byte("fake-mp4-data"), 0o600); err != nil {
+		t.Fatalf("write temp clip: %v", err)
+	}
+	vidJSON := exec("--profile", "amir", "--json", "upload", "--duration-ms", "15000", clipPath)
+	var vid struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(vidJSON), &vid); err != nil || vid.ID == "" {
+		t.Fatalf("parse upload json: %v (%s)", err, vidJSON)
+	}
+	thJSON := exec("--profile", "amir", "--json", "thread", "create", "--link", amirMe.Link.ID, "--video", vid.ID, "--question", "How is depth?")
+	var th struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(thJSON), &th); err != nil || th.ID == "" {
+		t.Fatalf("parse thread json: %v (%s)", err, thJSON)
+	}
+	exec("--profile", "sara", "comment", "--video", vid.ID, "--at", "2.5s", th.ID, "Looks solid")
+	exec("--profile", "sara", "thread", "close", th.ID)
+
+	meetJSON := exec("--profile", "amir", "--json", "meeting", "request", "--link", amirMe.Link.ID, "--note", "Quick sync")
+	var meet struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(meetJSON), &meet); err != nil || meet.ID == "" {
+		t.Fatalf("parse meeting json: %v (%s)", err, meetJSON)
+	}
+	exec("--profile", "sara", "meeting", "schedule", "--at", "2026-01-20T15:00:00Z", "--url", "https://meet.google.com/cli-test-abc", meet.ID)
 
 	// 6. Advance controllable clock via CLI.
 	clockOut := exec("--profile", "admin", "clock", "advance", "24h")

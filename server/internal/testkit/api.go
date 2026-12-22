@@ -26,6 +26,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 // TestActor represents a provisioned actor and its Bearer token in API tests.
@@ -44,6 +45,7 @@ type API struct {
 	Pool     *pgxpool.Pool
 	Clock    *clock.Fake
 	Notifier *notify.Recorder
+	Storage  *storage.Local
 	Server   *httptest.Server
 	Client   *http.Client
 	Router   routers.Router
@@ -93,6 +95,10 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 	}
 
 	recorder := notify.NewRecorder()
+	localStore, err := storage.NewLocal(t.TempDir(), "", clk)
+	if err != nil {
+		t.Fatalf("create local storage for test api: %v", err)
+	}
 	authenticator := auth.NewAuthenticator(pool, clk, auth.DevVerifier{}, []string{"admin@example.com"})
 	handler := httpapi.NewRouter(httpapi.Dependencies{
 		Pool:              pool,
@@ -100,12 +106,16 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 		ControllableClock: ctrl,
 		Authenticator:     authenticator,
 		Notifier:          recorder,
+		Store:             localStore,
+		LocalStorage:      localStore,
 		Logger:            logger,
 		Version:           "test",
 		PublicURL:         "https://spotter.test",
 	})
 	api := NewAPIWithHandler(t, pool, fakeClk, handler)
+	localStore.SetBaseURL(api.Server.URL)
 	api.Notifier = recorder
+	api.Storage = localStore
 	return api
 }
 

@@ -94,6 +94,18 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdReject(rest[1:], opts, stdout, stderr)
 	case "escalations":
 		return cmdEscalations(rest[1:], opts, stdout, stderr)
+	case "upload":
+		return cmdUpload(rest[1:], opts, stdout, stderr)
+	case "thread":
+		return cmdThread(rest[1:], opts, stdout, stderr)
+	case "comment":
+		return cmdComment(rest[1:], opts, stdout, stderr)
+	case "messages":
+		return cmdMessages(rest[1:], opts, stdout, stderr)
+	case "say":
+		return cmdSay(rest[1:], opts, stdout, stderr)
+	case "meeting":
+		return cmdMeeting(rest[1:], opts, stdout, stderr)
 	case "admin":
 		return cmdAdmin(rest[1:], opts, stdout, stderr)
 	default:
@@ -104,7 +116,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: spotter [--profile NAME] [--api URL] [--json] <command> [args]")
-	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, sessions, session-create, log, skip, checkin, profile, drafts, approve, reject, escalations, events, clock, admin")
+	fmt.Fprintln(w, "Commands: login, me, coaches, pick-coach, clients, exercises, sessions, session-create, log, skip, checkin, profile, drafts, approve, reject, escalations, upload, thread, comment, messages, say, meeting, events, clock, admin")
 }
 
 func configPath() (string, error) {

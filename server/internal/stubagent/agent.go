@@ -145,9 +145,17 @@ func (a *Agent) Step(ctx context.Context) (StepResult, error) {
 }
 
 type eventItem struct {
-	ID      int64           `json:"id"`
-	Type    string          `json:"type"`
-	LinkID  *string         `json:"link_id"`
+	ID     int64   `json:"id"`
+	Type   string  `json:"type"`
+	LinkID *string `json:"link_id"`
+	Actor  *struct {
+		ID   string `json:"id"`
+		Kind string `json:"kind"`
+	} `json:"actor"`
+	Subject struct {
+		Type string  `json:"type"`
+		ID   *string `json:"id"`
+	} `json:"subject"`
 	Payload json.RawMessage `json:"payload"`
 }
 
@@ -159,11 +167,24 @@ func (a *Agent) handleEvent(ctx context.Context, ev eventItem) (bool, error) {
 
 	switch ev.Type {
 	case "link.started":
-		if !a.IsAICoach() {
-			// Assistant welcome message draft is added in S5 when messages exist.
-			return false, nil
+		if a.IsAICoach() {
+			if err := a.createInitialTemplateSessions(ctx, linkID); err != nil {
+				return false, err
+			}
+			if _, err := a.doJSON(ctx, http.MethodPost, "/v1/links/"+url.PathEscape(linkID)+"/messages", map[string]any{
+				"body": "Welcome! I've set up your first 5 training sessions.",
+			}, "", nil); err != nil {
+				return false, err
+			}
+			return true, nil
 		}
-		return true, a.createInitialTemplateSessions(ctx, linkID)
+		// Assistant drafts a welcome message (§7.2).
+		if _, err := a.doJSON(ctx, http.MethodPost, "/v1/links/"+url.PathEscape(linkID)+"/messages", map[string]any{
+			"body": "Welcome aboard! Let me know if you have any questions before your first session.",
+		}, "Draft welcome message for new client", nil); err != nil {
+			return false, err
+		}
+		return true, nil
 
 	case "session.completed":
 		return a.appendProgressionSession(ctx, linkID)
@@ -179,6 +200,22 @@ func (a *Agent) handleEvent(ctx context.Context, ev eventItem) (bool, error) {
 			return false, nil
 		}
 		return a.deloadNextHiddenSession(ctx, linkID)
+
+	case "video_thread.opened":
+		if ev.Subject.ID == nil || *ev.Subject.ID == "" {
+			return false, nil
+		}
+		return a.reviewVideoThread(ctx, *ev.Subject.ID)
+
+	case "message.posted":
+		var payload struct {
+			Kind string `json:"kind"`
+		}
+		_ = json.Unmarshal(ev.Payload, &payload)
+		if payload.Kind != "text" || ev.Actor == nil || ev.Actor.ID == a.actorID || ev.Subject.ID == nil {
+			return false, nil
+		}
+		return a.checkClientPainMessage(ctx, linkID, ev.Actor.ID, *ev.Subject.ID)
 
 	default:
 		return false, nil
@@ -382,6 +419,85 @@ func (a *Agent) deloadNextHiddenSession(ctx context.Context, linkID string) (boo
 		return false, err
 	}
 	return true, nil
+}
+
+// Rule 4 (§7.2): On video_thread.opened, post (or draft) a timestamped comment at 1000 ms on each video.
+func (a *Agent) reviewVideoThread(ctx context.Context, threadID string) (bool, error) {
+	var thread struct {
+		ID     string `json:"id"`
+		Videos []struct {
+			ID         string `json:"id"`
+			DurationMs int32  `json:"duration_ms"`
+		} `json:"videos"`
+	}
+	if _, err := a.doJSON(ctx, http.MethodGet, "/v1/video-threads/"+url.PathEscape(threadID), nil, "", &thread); err != nil {
+		return false, err
+	}
+	if len(thread.Videos) == 0 {
+		return false, nil
+	}
+	rationale := ""
+	if !a.IsAICoach() {
+		rationale = "Stub timestamped video review draft"
+	}
+	for _, v := range thread.Videos {
+		ts := int32(1000)
+		if v.DurationMs < ts {
+			ts = v.DurationMs
+		}
+		req := map[string]any{
+			"video_id":     v.ID,
+			"timestamp_ms": ts,
+			"body":         "Stub review: check depth here",
+		}
+		if _, err := a.doJSON(ctx, http.MethodPost, "/v1/video-threads/"+url.PathEscape(threadID)+"/comments", req, rationale, nil); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// Rule 5 (§7.2): On message.posted by the client containing "pain" or "hurt", open a health escalation.
+func (a *Agent) checkClientPainMessage(ctx context.Context, linkID, actorID, msgID string) (bool, error) {
+	var link struct {
+		Client struct {
+			ID string `json:"id"`
+		} `json:"client"`
+	}
+	if _, err := a.doJSON(ctx, http.MethodGet, "/v1/links/"+url.PathEscape(linkID), nil, "", &link); err != nil {
+		return false, err
+	}
+	if actorID != link.Client.ID {
+		return false, nil
+	}
+
+	var msgs struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Body string `json:"body"`
+		} `json:"items"`
+	}
+	if _, err := a.doJSON(ctx, http.MethodGet, "/v1/links/"+url.PathEscape(linkID)+"/messages?limit=20", nil, "", &msgs); err != nil {
+		return false, err
+	}
+	for _, m := range msgs.Items {
+		if m.ID != msgID {
+			continue
+		}
+		lower := strings.ToLower(m.Body)
+		if strings.Contains(lower, "pain") || strings.Contains(lower, "hurt") {
+			if _, err := a.doJSON(ctx, http.MethodPost, "/v1/links/"+url.PathEscape(linkID)+"/escalations", map[string]any{
+				"reason":      "health",
+				"note":        "Client mentioned pain/discomfort in message: " + m.Body,
+				"source_type": "message",
+				"source_id":   msgID,
+			}, "", nil); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (a *Agent) doJSON(ctx context.Context, method, path string, body any, rationale string, out any) (int, error) {

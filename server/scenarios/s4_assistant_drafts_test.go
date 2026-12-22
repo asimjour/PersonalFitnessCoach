@@ -109,10 +109,20 @@ func TestS4_AssistantDrafts(t *testing.T) {
 		} `json:"items"`
 	}
 	api.DoAs(sara, http.MethodGet, "/v1/drafts?status=pending", nil).DecodeJSON(t, &pending)
-	if len(pending.Items) != 1 || pending.Items[0].Kind != "session_create" {
-		t.Fatalf("expected 1 pending session_create draft, got %+v", pending.Items)
+	var sessionCreateDraftID string
+	sawWelcomeDraft := false
+	for _, d := range pending.Items {
+		if d.Kind == "session_create" {
+			sessionCreateDraftID = d.ID
+		}
+		if d.Kind == "message" {
+			sawWelcomeDraft = true
+		}
 	}
-	appResp := api.DoAs(sara, http.MethodPost, "/v1/drafts/"+pending.Items[0].ID+"/approve", map[string]any{
+	if sessionCreateDraftID == "" || !sawWelcomeDraft {
+		t.Fatalf("expected pending session_create and welcome message drafts, got %+v", pending.Items)
+	}
+	appResp := api.DoAs(sara, http.MethodPost, "/v1/drafts/"+sessionCreateDraftID+"/approve", map[string]any{
 		"payload": map[string]any{
 			"title": "Week 2 — Day 1 (Sara Approved)",
 			"exercises": []map[string]any{
@@ -187,5 +197,94 @@ func TestS4_AssistantDrafts(t *testing.T) {
 	rejResp := api.DoAs(sara, http.MethodPost, "/v1/drafts/"+dUpd2.Draft.ID+"/reject", map[string]string{"reason": "Session already completed"})
 	if rejResp.StatusCode != http.StatusOK {
 		t.Fatalf("R-D4/R-D3 reject pending draft after 409: %d (%s)", rejResp.StatusCode, string(rejResp.Body))
+	}
+
+	// Full S-4 video thread comment draft via stubagent:
+	// Amir uploads a video and opens a thread -> stub assistant drafts a timestamped comment (202) ->
+	// Amir cannot see it -> Sara edits & approves it -> Amir sees "Drafted by AI, edited and approved by sara"!
+	vidID := "44444444-4444-4444-8444-444444444430"
+	api.DoAs(amir, http.MethodPost, "/v1/videos", map[string]any{
+		"id": vidID, "content_type": "video/mp4", "duration_ms": 10000, "size_bytes": 100,
+	})
+	thID := "44444444-4444-4444-8444-444444444431"
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/video-threads", map[string]any{
+		"id": thID, "video_ids": []string{vidID}, "question": "Check my depth",
+	}); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("open video thread: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if _, err := agent.Step(context.Background()); err != nil {
+		t.Fatalf("assistant step on video_thread.opened: %v", err)
+	}
+
+	// Amir sees 0 comments before Sara approves.
+	var thBefore struct {
+		Comments []struct{ Body string } `json:"comments"`
+	}
+	api.DoAs(amir, http.MethodGet, "/v1/video-threads/"+thID, nil).DecodeJSON(t, &thBefore)
+	if len(thBefore.Comments) != 0 {
+		t.Fatalf("expected 0 comments visible to Amir before draft approval, got %d", len(thBefore.Comments))
+	}
+
+	var vcDrafts struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"items"`
+	}
+	api.DoAs(sara, http.MethodGet, "/v1/drafts?status=pending&link_id="+link.ID, nil).DecodeJSON(t, &vcDrafts)
+	var vcDraftID string
+	for _, d := range vcDrafts.Items {
+		if d.Kind == "video_comment" {
+			vcDraftID = d.ID
+			break
+		}
+	}
+	if vcDraftID == "" {
+		t.Fatalf("expected pending video_comment draft from stub assistant, got %+v", vcDrafts.Items)
+	}
+
+	// Sara edits & approves the video_comment draft -> Amir sees the published comment with edited label.
+	vcApp := api.DoAs(sara, http.MethodPost, "/v1/drafts/"+vcDraftID+"/approve", map[string]any{
+		"payload": map[string]any{
+			"video_id":     vidID,
+			"timestamp_ms": 1500,
+			"body":         "Knees out at the bottom",
+		},
+	})
+	if vcApp.StatusCode != http.StatusOK {
+		t.Fatalf("approve video_comment draft: %d (%s)", vcApp.StatusCode, string(vcApp.Body))
+	}
+	var thAfter struct {
+		Status   string `json:"status"`
+		Comments []struct {
+			Body       string `json:"body"`
+			Provenance struct {
+				Label string `json:"label"`
+			} `json:"provenance"`
+		} `json:"comments"`
+	}
+	api.DoAs(amir, http.MethodGet, "/v1/video-threads/"+thID, nil).DecodeJSON(t, &thAfter)
+	if thAfter.Status != "answered" || len(thAfter.Comments) != 1 || thAfter.Comments[0].Provenance.Label != "Drafted by AI, edited and approved by sara" {
+		t.Fatalf("unexpected video thread after draft approval: %+v", thAfter)
+	}
+
+	// Stub assistant message pain detection (§7.2): Amir sends message containing "hurt" -> assistant opens health escalation!
+	if resp := api.DoAs(amir, http.MethodPost, "/v1/links/"+link.ID+"/messages", map[string]any{
+		"body": "My left elbow started to hurt after bench press",
+	}); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post pain message: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	if _, err := agent.Step(context.Background()); err != nil {
+		t.Fatalf("assistant step on pain message: %v", err)
+	}
+	var escs struct {
+		Items []struct {
+			Reason     string `json:"reason"`
+			SourceType string `json:"source_type"`
+		} `json:"items"`
+	}
+	api.DoAs(sara, http.MethodGet, "/v1/escalations?status=open&link_id="+link.ID, nil).DecodeJSON(t, &escs)
+	if len(escs.Items) != 1 || escs.Items[0].Reason != "health" || escs.Items[0].SourceType != "message" {
+		t.Fatalf("expected stub assistant to open health escalation on pain message, got %+v", escs.Items)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/notify"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 func main() {
@@ -64,11 +65,25 @@ func run(logger *slog.Logger) error {
 	authenticator := auth.NewAuthenticator(pool, clk, verifier, cfg.AdminEmails)
 
 	var notifier notify.Notifier = &notify.Log{Logger: logger}
+	var store storage.Store
+	var localStore *storage.Local
 	if cfg.Env == config.EnvDev || cfg.Env == config.EnvProd {
 		notifier, err = notify.NewFCM(ctx, cfg.FirebaseProjectID)
 		if err != nil {
 			return err
 		}
+		gcsStore, err := storage.NewGCS(ctx, cfg.VideoBucket)
+		if err != nil {
+			return err
+		}
+		defer gcsStore.Close()
+		store = gcsStore
+	} else {
+		localStore, err = storage.NewLocal("", cfg.PublicURL, clk)
+		if err != nil {
+			return err
+		}
+		store = localStore
 	}
 
 	router := httpapi.NewRouter(httpapi.Dependencies{
@@ -77,6 +92,8 @@ func run(logger *slog.Logger) error {
 		ControllableClock: ctrlClock,
 		Authenticator:     authenticator,
 		Notifier:          notifier,
+		Store:             store,
+		LocalStorage:      localStore,
 		Logger:            logger,
 		Version:           cfg.Version,
 		PublicURL:         cfg.PublicURL,
