@@ -359,6 +359,95 @@ func (ns NullLinkStatus) Value() (driver.Value, error) {
 	return string(ns.LinkStatus), nil
 }
 
+type MeetingStatus string
+
+const (
+	MeetingStatusRequested MeetingStatus = "requested"
+	MeetingStatusScheduled MeetingStatus = "scheduled"
+	MeetingStatusDeclined  MeetingStatus = "declined"
+	MeetingStatusCancelled MeetingStatus = "cancelled"
+	MeetingStatusDone      MeetingStatus = "done"
+)
+
+func (e *MeetingStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MeetingStatus(s)
+	case string:
+		*e = MeetingStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MeetingStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMeetingStatus struct {
+	MeetingStatus MeetingStatus
+	Valid         bool // Valid is true if MeetingStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMeetingStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MeetingStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MeetingStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMeetingStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MeetingStatus), nil
+}
+
+type MessageKind string
+
+const (
+	MessageKindText        MessageKind = "text"
+	MessageKindVideoThread MessageKind = "video_thread"
+	MessageKindMeeting     MessageKind = "meeting"
+	MessageKindSystem      MessageKind = "system"
+)
+
+func (e *MessageKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MessageKind(s)
+	case string:
+		*e = MessageKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MessageKind: %T", src)
+	}
+	return nil
+}
+
+type NullMessageKind struct {
+	MessageKind MessageKind
+	Valid       bool // Valid is true if MessageKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMessageKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.MessageKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MessageKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMessageKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MessageKind), nil
+}
+
 type SessionStatus string
 
 const (
@@ -402,6 +491,49 @@ func (ns NullSessionStatus) Value() (driver.Value, error) {
 	return string(ns.SessionStatus), nil
 }
 
+type ThreadStatus string
+
+const (
+	ThreadStatusOpen     ThreadStatus = "open"
+	ThreadStatusAnswered ThreadStatus = "answered"
+	ThreadStatusClosed   ThreadStatus = "closed"
+)
+
+func (e *ThreadStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ThreadStatus(s)
+	case string:
+		*e = ThreadStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ThreadStatus: %T", src)
+	}
+	return nil
+}
+
+type NullThreadStatus struct {
+	ThreadStatus ThreadStatus
+	Valid        bool // Valid is true if ThreadStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullThreadStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.ThreadStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ThreadStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullThreadStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ThreadStatus), nil
+}
+
 type UnitPref string
 
 const (
@@ -442,6 +574,50 @@ func (ns NullUnitPref) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.UnitPref), nil
+}
+
+type VideoStatus string
+
+const (
+	VideoStatusPending VideoStatus = "pending"
+	VideoStatusReady   VideoStatus = "ready"
+	VideoStatusFailed  VideoStatus = "failed"
+	VideoStatusDeleted VideoStatus = "deleted"
+)
+
+func (e *VideoStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = VideoStatus(s)
+	case string:
+		*e = VideoStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for VideoStatus: %T", src)
+	}
+	return nil
+}
+
+type NullVideoStatus struct {
+	VideoStatus VideoStatus
+	Valid       bool // Valid is true if VideoStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullVideoStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.VideoStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.VideoStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullVideoStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.VideoStatus), nil
 }
 
 type Actor struct {
@@ -611,6 +787,34 @@ type Invitation struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type Meeting struct {
+	ID             pgtype.UUID
+	CoachClientID  pgtype.UUID
+	RequestedBy    pgtype.UUID
+	Note           string
+	PreferredTimes string
+	Status         MeetingStatus
+	ScheduledAt    pgtype.Timestamptz
+	MeetUrl        pgtype.Text
+	HandledBy      pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type Message struct {
+	ID                   pgtype.UUID
+	CoachClientID        pgtype.UUID
+	Kind                 MessageKind
+	Body                 string
+	RefID                pgtype.UUID
+	AuthorID             pgtype.UUID
+	AuthorKind           NullActorKind
+	DraftID              pgtype.UUID
+	ApprovedBy           pgtype.UUID
+	EditedBeforeApproval bool
+	CreatedAt            pgtype.Timestamptz
+}
+
 type PlanExercise struct {
 	ID             pgtype.UUID
 	SessionID      pgtype.UUID
@@ -662,4 +866,48 @@ type SetLog struct {
 	DurationSeconds pgtype.Int4
 	Rpe             pgtype.Numeric
 	CreatedAt       pgtype.Timestamptz
+}
+
+type Video struct {
+	ID            pgtype.UUID
+	OwnerID       pgtype.UUID
+	CoachClientID pgtype.UUID
+	StoragePath   string
+	ContentType   string
+	DurationMs    int32
+	SizeBytes     int64
+	Status        VideoStatus
+	SessionLogID  pgtype.UUID
+	ExerciseID    pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type VideoComment struct {
+	ID                   pgtype.UUID
+	ThreadID             pgtype.UUID
+	VideoID              pgtype.UUID
+	TimestampMs          pgtype.Int4
+	Body                 string
+	AuthorID             pgtype.UUID
+	AuthorKind           ActorKind
+	DraftID              pgtype.UUID
+	ApprovedBy           pgtype.UUID
+	EditedBeforeApproval bool
+	CreatedAt            pgtype.Timestamptz
+}
+
+type VideoThread struct {
+	ID            pgtype.UUID
+	CoachClientID pgtype.UUID
+	Question      string
+	Status        ThreadStatus
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type VideoThreadVideo struct {
+	ThreadID pgtype.UUID
+	VideoID  pgtype.UUID
+	Position int32
 }
