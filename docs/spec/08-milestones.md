@@ -1,6 +1,6 @@
 # 08. Milestones (server only)
 
-Build in this order. Each milestone is one pull request (or a few), ends with `make check` green in CI, and its acceptance criteria met. Do not start a milestone before the previous one is done. **No apps and no AI logic in any milestone** (see `AGENTS.md` §1).
+Build in this order. Each milestone is one pull request (or a few), ends with `make check` green in CI, and its acceptance criteria met. Do not start a milestone before the previous one is done. **No app code and no AI logic in these milestones** (see `AGENTS.md` §1). The web app has its own milestones in `11-web-milestones.md`, each listing the server milestones it needs.
 
 ---
 
