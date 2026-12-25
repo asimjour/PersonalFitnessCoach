@@ -33,3 +33,20 @@ func (h *handlers) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, http.StatusOK, res)
 }
+
+type eventCursorResponse struct {
+	Cursor string `json:"cursor"`
+}
+
+func (h *handlers) getEventsCursor(w http.ResponseWriter, r *http.Request) {
+	caller, ok := callerFromRequest(w, r)
+	if !ok {
+		return
+	}
+	cursor, err := h.events.GetCursor(r.Context(), caller)
+	if err != nil {
+		WriteDomainError(w, r, h.logger, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, eventCursorResponse{Cursor: cursor})
+}

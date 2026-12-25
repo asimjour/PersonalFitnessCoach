@@ -139,8 +139,15 @@ func (s *Service) CreateUpload(ctx context.Context, caller db.Actor, in CreateVi
 	if err != nil {
 		return CreateUploadResult{}, false, domain.ValidationError("id", "valid device-generated UUID is required")
 	}
-	if strings.TrimSpace(in.ContentType) != "video/mp4" {
-		return CreateUploadResult{}, false, domain.ValidationError("content_type", "must be video/mp4")
+	contentType := strings.TrimSpace(in.ContentType)
+	var ext string
+	switch contentType {
+	case "video/mp4":
+		ext = ".mp4"
+	case "video/quicktime":
+		ext = ".mov"
+	default:
+		return CreateUploadResult{}, false, domain.ValidationError("content_type", "must be video/mp4 or video/quicktime")
 	}
 	if in.DurationMs < 1 || in.DurationMs > MaxDurationMs {
 		return CreateUploadResult{}, false, domain.ValidationError("duration_ms", "must be between 1 and 180000")
@@ -185,7 +192,7 @@ func (s *Service) CreateUpload(ctx context.Context, caller db.Actor, in CreateVi
 		if existErr == nil {
 			if existing.OwnerID != caller.ID ||
 				existing.CoachClientID != link.ID ||
-				existing.ContentType != in.ContentType ||
+				existing.ContentType != contentType ||
 				existing.DurationMs != in.DurationMs ||
 				existing.SizeBytes != in.SizeBytes ||
 				existing.SessionLogID != sessionLogID ||
@@ -200,13 +207,13 @@ func (s *Service) CreateUpload(ctx context.Context, caller db.Actor, in CreateVi
 			return fmt.Errorf("check existing video: %w", existErr)
 		}
 
-		storagePath := fmt.Sprintf("videos/%s/%s.mp4", db.UUIDString(link.ID), db.UUIDString(videoID))
+		storagePath := fmt.Sprintf("videos/%s/%s%s", db.UUIDString(link.ID), db.UUIDString(videoID), ext)
 		v, txErr := q.CreateVideo(ctx, db.CreateVideoParams{
 			ID:            videoID,
 			OwnerID:       caller.ID,
 			CoachClientID: link.ID,
 			StoragePath:   storagePath,
-			ContentType:   in.ContentType,
+			ContentType:   contentType,
 			DurationMs:    in.DurationMs,
 			SizeBytes:     in.SizeBytes,
 			SessionLogID:  sessionLogID,
@@ -328,7 +335,7 @@ func (s *Service) DownloadURL(ctx context.Context, caller db.Actor, videoIDStr s
 	}
 	switch row.Status {
 	case db.VideoStatusReady:
-		return s.store.SignedDownloadURL(ctx, row.StoragePath, s.clock.Now().UTC())
+		return s.store.SignedDownloadURL(ctx, row.StoragePath, row.ContentType, s.clock.Now().UTC())
 	case db.VideoStatusDeleted:
 		return storage.SignedDownload{}, fmt.Errorf("%w: video expired and was deleted", domain.ErrExpired)
 	default:

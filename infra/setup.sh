@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Idempotent Google Cloud bootstrap script for Spotter 24/7 (docs/spec/09-infra.md §9.2).
 # Run once per GCP project (e.g. in Cloud Shell):
-#   ./infra/setup.sh <PROJECT_ID> [REGION] [GITHUB_REPO]
+#   ./infra/setup.sh <PROJECT_ID> [REGION] [GITHUB_REPO] [WEB_ORIGINS]
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 PROJECT_ID [REGION] [GITHUB_REPO]" >&2
+  echo "Usage: $0 PROJECT_ID [REGION] [GITHUB_REPO] [WEB_ORIGINS]" >&2
   exit 1
 fi
 
 PROJECT_ID="$1"
 REGION="${2:-us-central1}"
 GITHUB_REPO="${3:-asimjour/PersonalFitnessCoach}"
+WEB_ORIGINS="${4:-${WEB_ORIGINS:-https://${PROJECT_ID}.web.app,https://${PROJECT_ID}.firebaseapp.com,http://localhost:5173}}"
 
 ARTIFACT_REPO="spotter"
 DB_INSTANCE="spotter-db"
@@ -43,6 +44,7 @@ gcloud services enable \
   storage.googleapis.com \
   cloudscheduler.googleapis.com \
   firebase.googleapis.com \
+  firebasehosting.googleapis.com \
   fcm.googleapis.com \
   --project="${PROJECT_ID}" \
   --quiet
@@ -152,7 +154,8 @@ if ! gcloud storage buckets describe "gs://${VIDEO_BUCKET}" --project="${PROJECT
 fi
 
 LIFECYCLE_FILE="$(mktemp)"
-trap 'rm -f "${LIFECYCLE_FILE}"' EXIT
+CORS_FILE="$(mktemp)"
+trap 'rm -f "${LIFECYCLE_FILE}" "${CORS_FILE}"' EXIT
 cat >"${LIFECYCLE_FILE}" <<'EOF'
 {
   "lifecycle": {
@@ -165,10 +168,45 @@ cat >"${LIFECYCLE_FILE}" <<'EOF'
   }
 }
 EOF
+
+ORIGIN_JSON=""
+IFS=',' read -r -a RAW_ORIGINS <<< "${WEB_ORIGINS}"
+for raw_origin in "${RAW_ORIGINS[@]}"; do
+  trimmed="${raw_origin#"${raw_origin%%[![:space:]]*}"}"
+  trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+  if [[ -z "${trimmed}" ]]; then
+    continue
+  fi
+  if [[ -n "${ORIGIN_JSON}" ]]; then
+    ORIGIN_JSON="${ORIGIN_JSON}, "
+  fi
+  ORIGIN_JSON="${ORIGIN_JSON}\"${trimmed}\""
+done
+
+cat >"${CORS_FILE}" <<EOF
+[
+  {
+    "origin": [${ORIGIN_JSON}],
+    "method": ["PUT", "POST", "GET", "OPTIONS"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Range",
+      "x-goog-resumable",
+      "Location",
+      "Origin",
+      "Access-Control-Request-Method",
+      "Access-Control-Request-Headers"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]
+EOF
+
 gcloud storage buckets update "gs://${VIDEO_BUCKET}" \
   --uniform-bucket-level-access \
   --public-access-prevention \
   --lifecycle-file="${LIFECYCLE_FILE}" \
+  --cors-file="${CORS_FILE}" \
   --project="${PROJECT_ID}" \
   --quiet
 
@@ -214,6 +252,8 @@ gcloud iam service-accounts add-iam-policy-binding "${API_SA_EMAIL}" \
 # Deployer SA permissions
 for role in \
   roles/run.admin \
+  roles/run.viewer \
+  roles/firebasehosting.admin \
   roles/artifactregistry.writer; do
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
     --member="serviceAccount:${DEPLOYER_SA_EMAIL}" \
@@ -279,7 +319,7 @@ if [[ -n "${SERVICE_URL}" ]]; then
       --http-method=POST \
       --update-headers="X-Tick-Secret=${TICK_SECRET_VAL}" \
       --project="${PROJECT_ID}" \
-      --quiet
+      --quiet >/dev/null
   else
     gcloud scheduler jobs create http "${SCHEDULER_JOB}" \
       --location="${REGION}" \
@@ -288,7 +328,7 @@ if [[ -n "${SERVICE_URL}" ]]; then
       --http-method=POST \
       --headers="X-Tick-Secret=${TICK_SECRET_VAL}" \
       --project="${PROJECT_ID}" \
-      --quiet
+      --quiet >/dev/null
   fi
 else
   echo "Cloud Run service '${SERVICE_NAME}' does not exist yet."
@@ -307,4 +347,8 @@ echo ""
 echo "  GCP_PROJECT_ID=${PROJECT_ID}"
 echo "  GCP_PROJECT_NUMBER=${PROJECT_NUMBER}"
 echo "  GCP_REGION=${REGION}"
+echo ""
+echo "For web deployment (Firebase Hosting), also set:"
+echo "  WEB_PUBLIC_URL=https://${PROJECT_ID}.web.app"
+echo "  FIREBASE_WEB_API_KEY, FIREBASE_WEB_AUTH_DOMAIN, FIREBASE_WEB_PROJECT_ID, FIREBASE_WEB_APP_ID"
 echo "======================================================================"

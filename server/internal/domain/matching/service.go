@@ -743,7 +743,7 @@ func (s *Service) toInvitationView(inv db.Invitation) InvitationView {
 	return InvitationView{
 		ID:        db.UUIDString(inv.ID),
 		Token:     inv.Token,
-		URL:       s.publicURL + "/invitations/" + inv.Token,
+		URL:       s.publicURL + "/invite/" + inv.Token,
 		ExpiresAt: inv.ExpiresAt.Time.UTC(),
 		UsedBy:    usedBy,
 		UsedAt:    db.TimePtr(inv.UsedAt),

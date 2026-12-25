@@ -39,7 +39,7 @@ type ObjectInfo struct {
 // Store abstracts video object storage (GCS in dev/prod, local disk in local/test).
 type Store interface {
 	SignedUploadURL(ctx context.Context, path, contentType string, sizeBytes int64, now time.Time) (SignedUpload, error)
-	SignedDownloadURL(ctx context.Context, path string, now time.Time) (SignedDownload, error)
+	SignedDownloadURL(ctx context.Context, path, contentType string, now time.Time) (SignedDownload, error)
 	Stat(ctx context.Context, path string) (ObjectInfo, error)
 	Delete(ctx context.Context, path string) error
 }

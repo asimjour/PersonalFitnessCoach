@@ -21,7 +21,7 @@ func TestLoad(t *testing.T) {
 				if cfg.Port != "8080" || cfg.Env != EnvLocal || cfg.Version != "dev" || !cfg.DevAuth {
 					t.Fatalf("unexpected config: %+v", cfg)
 				}
-				if cfg.PublicURL != "http://localhost:8080" {
+				if cfg.PublicURL != "http://localhost:5173" {
 					t.Fatalf("unexpected PublicURL: %q", cfg.PublicURL)
 				}
 			},

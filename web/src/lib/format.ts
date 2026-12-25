@@ -1,0 +1,68 @@
+/** Date and time formatting using built-in Intl APIs (no external date library). */
+
+export function formatDate(iso: string, timeZone?: string, locale = "en-US"): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: timeZone || undefined,
+  }).format(date);
+}
+
+export function formatDateTime(iso: string, timeZone?: string, locale = "en-US"): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: timeZone || undefined,
+  }).format(date);
+}
+
+export function formatRelativeTime(
+  targetIso: string,
+  now: Date = new Date(),
+  locale = "en-US",
+): string {
+  const target = new Date(targetIso);
+  if (Number.isNaN(target.getTime())) {
+    return targetIso;
+  }
+  const diffSeconds = Math.round((target.getTime() - now.getTime()) / 1000);
+  const absSeconds = Math.abs(diffSeconds);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+
+  if (absSeconds < 60) {
+    return rtf.format(diffSeconds, "second");
+  }
+  const diffMinutes = Math.round(diffSeconds / 60);
+  if (Math.abs(diffMinutes) < 60) {
+    return rtf.format(diffMinutes, "minute");
+  }
+  const diffHours = Math.round(diffSeconds / 3600);
+  if (Math.abs(diffHours) < 24) {
+    return rtf.format(diffHours, "hour");
+  }
+  const diffDays = Math.round(diffSeconds / 86400);
+  return rtf.format(diffDays, "day");
+}
+
+/** Format video timestamp in milliseconds as m:ss.d (W-V5). */
+export function formatVideoTimestamp(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  const totalTenths = Math.round(clamped / 100);
+  const tenths = totalTenths % 10;
+  const totalSeconds = Math.floor(totalTenths / 10);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(seconds).padStart(2, "0")}.${tenths}`;
+}

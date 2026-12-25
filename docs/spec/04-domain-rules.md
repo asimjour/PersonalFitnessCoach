@@ -13,6 +13,7 @@ These rules are binding. Each has an id (for example **R-Q3**) so tests and code
 - **R-R2** Admins promote humans to coach or admin, create agents, issue and revoke keys, set supervisors and link assistants. Only admins can do these.
 - **R-R3** An agent becomes an **AI coach** when given the coach role. It must have a supervisor (a human coach or admin) before it can be listed or take clients.
 - **R-R4** An agent becomes an **AI assistant** when linked to a human coach with `assistant_links`. An agent can be an AI coach or an assistant, not both.
+- **R-R5** Human emails listed in `SPOTTER_ADMIN_EMAILS` (comma-separated, case-insensitive) are granted the `admin` role on sign-in (both on first sign-in and for existing human accounts). Removing an email from the list does not demote an existing admin.
 
 ## 4.3 Access (implemented once in `internal/access`)
 For an actor and a coaching link, the **relation** is the first that matches:
@@ -125,7 +126,7 @@ Rules:
 - **R-CP5** Emits `profile.updated` with the new version number.
 
 ## 4.12 Videos
-- **R-V1** `POST /v1/videos` (client) with a device id, `content_type = video/mp4`, `duration_ms` ≤ 180000, `size_bytes` ≤ 500 MB: creates a `pending` video and returns a signed resumable upload URL valid 1 hour.
+- **R-V1** `POST /v1/videos` (client) with a device id, `content_type` in `video/mp4` or `video/quicktime`, `duration_ms` ≤ 180000, `size_bytes` ≤ 500 MB: creates a `pending` video (stored as `.mp4` or `.mov` with matching `Content-Type`) and returns a signed resumable upload URL valid 1 hour.
 - **R-V2** `POST /v1/videos/{id}/complete`: the server checks the object exists and its size matches, then sets `ready` and emits `video.ready`.
 - **R-V3** A video thread has 1 to 5 videos owned by the client on that link. It can be created while videos are still pending. Creating one posts a `video_thread` message (with `ref_id`) in the conversation and emits `video_thread.opened`.
 - **R-V4** Download URLs are signed, valid 15 minutes, and available to every relation except `none`, including agents.

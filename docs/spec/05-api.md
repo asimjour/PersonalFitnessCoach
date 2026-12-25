@@ -9,6 +9,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 - Lists: `?limit=` (default 50, max 200), `?cursor=` (opaque string). Response: `{"items": [...], "next_cursor": "…" | null}`.
 - Content objects (sessions, messages, comments, profile versions) include `provenance` (R-P2).
 - Writes by an assistant that become drafts return **202** with `{"draft": Draft}` (R-D1).
+- Every `/v1` response sends `Cache-Control: no-store` (W-H2).
 
 ### Error body and codes
 ```json
@@ -30,7 +31,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 ### Health and time
 | Method and path | Who | Notes |
 |---|---|---|
-| `GET /healthz` | anyone | `{"status":"ok","version":"…"}`; 503 if the database is unreachable |
+| `GET /health` | anyone | `{"status":"ok","version":"…"}`; 503 if the database is unreachable (local alias `/healthz`) |
 | `GET /v1/time` | any actor | `{"now": "…"}` from the server clock (useful with the controllable clock) |
 | `POST /v1/admin/clock/advance` | admin, controllable clock only | `{"seconds": 86400}` → `{"now": "…"}`; 404 when disabled |
 | `POST /internal/tick` | Cloud Scheduler | header `X-Tick-Secret`; runs R-T1; returns counts per job |
@@ -61,9 +62,9 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `GET /v1/coaches` | clients | → list of `CoachCard {id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients}` (R-M1) |
 | `POST /v1/me/coach` | clients | `{coach_id}` or `{auto: true}` → `Link` (R-M2) |
 | `PATCH /v1/coach/profile` | coaches | `{bio?, specialties?, accepting_clients?, max_clients?}` → coach profile |
-| `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, started_at, last_active_at, visible_count, hidden_count, last_check_in?}` |
+| `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive}` |
 | `GET /v1/links/{link_id}` | any relation | → `Link {id, coach, client, status, source, started_at, ended_at}` |
-| `POST /v1/invitations` | coaches | → 201 `{id, token, url, expires_at}` |
+| `POST /v1/invitations` | coaches | → 201 `{id, token, url, expires_at}` (`url` is `PUBLIC_URL + "/invite/" + token`, W-H3) |
 | `GET /v1/invitations` | coaches | → list |
 | `GET /v1/invitations/{token}` | any | → `{coach: CoachCard, expires_at, expired, used}` |
 | `POST /v1/invitations/{token}/accept` | clients | → `Link` (R-M3) |
@@ -112,6 +113,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `POST /v1/videos/{id}/complete` | client (owner) | → Video (R-V2) |
 | `GET /v1/videos/{id}/download` | any relation | → `{url, expires_at}` (R-V4) |
 | `POST /v1/links/{link_id}/video-threads` | client | `{id, video_ids: [...], question?}` → 201 VideoThread (R-V3) |
+| `GET /v1/video-threads?status=` | coach side | → list of VideoThread across the caller's coached/supervised links (added in W3) |
 | `GET /v1/links/{link_id}/video-threads?status=` | any relation | → list |
 | `GET /v1/video-threads/{id}` | any relation | → `VideoThread {id, link_id, question, status, videos: [Video], comments: [Comment], created_at}` |
 | `POST /v1/video-threads/{id}/comments` | client (no timestamp), coach side (assistant → draft) | `{id?, video_id?, timestamp_ms?, body}` → 201 Comment (R-V5, R-V6) |
@@ -130,6 +132,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | Method and path | Who | Body → response |
 |---|---|---|
 | `GET /v1/events?after=<cursor>&limit=&types=&link_id=` | any actor | → `{events: [Event], next_cursor}` (see `06-events.md`) |
+| `GET /v1/events/cursor` | any actor | → `{"cursor": "<opaque>"}` (current head cursor, EV-8 / W-E1) |
 | `GET /v1/drafts?status=pending&link_id=` | human coach (own links), assistant (own drafts) | → list of `Draft {id, link_id, created_by, kind, target_id, payload, rationale, status, created_at, decided_by, decided_at, published_id}` |
 | `POST /v1/drafts/{id}/approve` | human coach of the link | `{payload?}` (edited version) → `{draft, published}` (R-D3) |
 | `POST /v1/drafts/{id}/reject` | human coach of the link | `{reason?}` → draft |

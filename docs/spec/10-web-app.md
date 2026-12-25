@@ -24,7 +24,7 @@ The milestones that build it are in `11-web-milestones.md`. Rule ids in this fil
 |---|---|
 | Language | TypeScript, `strict: true` |
 | UI | React (latest stable, 19 or newer) |
-| Build and dev server | Vite. The dev server proxies `/v1`, `/healthz` and `/dev-storage` to the Go server on `localhost:8080`, so no CORS is needed locally |
+| Build and dev server | Vite. The dev server proxies `/v1`, `/health` and `/dev-storage` to the Go server on `localhost:8080`, so no CORS is needed locally |
 | Routing | React Router (latest stable), data routers not required |
 | Server state | TanStack Query. All API reads go through it; no global store for server data |
 | API types | `openapi-typescript` generates `web/src/api/schema.d.ts` from `api/openapi.yaml` (`npm run gen:api`, committed) |
@@ -36,7 +36,7 @@ The milestones that build it are in `11-web-milestones.md`. Rule ids in this fil
 | Unit and component tests | Vitest + Testing Library + MSW (fixtures typed with the generated types) |
 | End-to-end tests | Playwright against a real local server (§10.11) |
 | Lint and format | oxlint and Prettier |
-| Hosting | Firebase Hosting, with rewrites of `/v1/**` and `/healthz` to the Cloud Run service `spotter-api` (§10.12) |
+| Hosting | Firebase Hosting, with rewrites of `/v1/**` and `/health` to the Cloud Run service `spotter-api` (§10.12) |
 
 Add another dependency only when the browser or the libraries above cannot reasonably do the job, and name it in the pull request description.
 
@@ -155,7 +155,7 @@ Sidebar: **Today** (briefing), **Clients**, **Videos**, **Drafts** (human coache
 - **WT-5** `make web-check` runs typecheck, lint, format check, unit and component tests, and the build. `make web-e2e` starts Postgres and the server, then runs Playwright. CI runs both.
 
 ## 10.12 Hosting and deployment
-- **W-H1** Firebase Hosting serves the built app from `web/dist` in the same Google Cloud project as the server. `firebase.json` rewrites `/v1/**` and `/healthz` to the Cloud Run service `spotter-api` in `us-central1`, and everything else to `/index.html`. The app and the API share one origin, so no CORS is needed for API calls.
+- **W-H1** Firebase Hosting serves the built app from `web/dist` in the same Google Cloud project as the server. `firebase.json` rewrites `/v1/**` and `/health` to the Cloud Run service `spotter-api` in `us-central1`, and everything else to `/index.html`. The app and the API share one origin, so no CORS is needed for API calls.
 - **W-H2** The server sends `Cache-Control: no-store` on every `/v1` response so the hosting layer never caches API data.
 - **W-H3** `PUBLIC_URL` (server config) is the web app's address, for example `https://<project>.web.app`. Invitation URLs are `PUBLIC_URL + "/invite/" + token`.
 - **W-H4** The video bucket has a CORS policy allowing `PUT`, `POST` and `GET` from the web app's origins (the `*.web.app` and `*.firebaseapp.com` addresses, plus `http://localhost:5173` in dev), with the headers the resumable protocol needs (`Content-Type`, `Content-Range`, `x-goog-resumable`) and `Location` exposed.

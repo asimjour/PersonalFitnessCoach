@@ -152,6 +152,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	limiter := newActorRateLimiter(deps.RateLimitRPS, deps.RateLimitBurst, clk)
 
 	r.Route("/v1", func(r chi.Router) {
+		r.Use(noStoreCacheControl)
 		r.Use(maxBodyLimit(MaxBodyBytes))
 		r.Use(requireAuth(deps.Authenticator))
 		r.Use(limiter.middleware)
@@ -199,6 +200,7 @@ func NewRouter(deps Dependencies) http.Handler {
 
 		// Event feed
 		r.Get("/events", h.listEvents)
+		r.Get("/events/cursor", h.getEventsCursor)
 
 		// Sessions & queue
 		r.Get("/links/{link_id}/sessions", h.listLinkSessions)

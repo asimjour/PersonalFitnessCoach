@@ -821,6 +821,21 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/events/cursor:
+    get:
+      summary: Return the current commit-safe event feed head cursor for the caller
+      operationId: getEventsCursor
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current event cursor (empty string when no visible committed events exist yet)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventCursorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /v1/me/sessions:
     get:
       summary: List client's visible queued sessions and next reveal time
@@ -2527,6 +2542,13 @@ components:
             $ref: "#/components/schemas/Event"
         next_cursor:
           type: string
+    EventCursorResponse:
+      type: object
+      additionalProperties: false
+      required: [cursor]
+      properties:
+        cursor:
+          type: string
     ProvenanceAuthor:
       type: object
       additionalProperties: false
@@ -3141,6 +3163,7 @@ components:
           type: string
         content_type:
           type: string
+          enum: [video/mp4, video/quicktime]
         duration_ms:
           type: integer
         size_bytes:
