@@ -35,7 +35,13 @@ func (v *FirebaseVerifier) VerifyIDToken(ctx context.Context, token string) (Ide
 	if err != nil {
 		return Identity{}, fmt.Errorf("%w: verify firebase token: %v", domain.ErrUnauthenticated, err)
 	}
+	return IdentityFromFirebaseToken(parsed), nil
+}
+
+// IdentityFromFirebaseToken extracts Identity (including email_verified) from a verified Firebase token.
+func IdentityFromFirebaseToken(parsed *fbauth.Token) Identity {
 	email, _ := parsed.Claims["email"].(string)
+	emailVerified, _ := parsed.Claims["email_verified"].(bool)
 	name, _ := parsed.Claims["name"].(string)
 	photo, _ := parsed.Claims["picture"].(string)
 	if strings.TrimSpace(name) == "" {
@@ -46,9 +52,10 @@ func (v *FirebaseVerifier) VerifyIDToken(ctx context.Context, token string) (Ide
 		}
 	}
 	return Identity{
-		UID:      parsed.UID,
-		Email:    strings.TrimSpace(email),
-		Name:     strings.TrimSpace(name),
-		PhotoURL: strings.TrimSpace(photo),
-	}, nil
+		UID:           parsed.UID,
+		Email:         strings.TrimSpace(email),
+		EmailVerified: emailVerified,
+		Name:          strings.TrimSpace(name),
+		PhotoURL:      strings.TrimSpace(photo),
+	}
 }

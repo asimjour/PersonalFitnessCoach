@@ -74,7 +74,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		ControllableClock: controllableClock,
 		VideoBucket:       get("VIDEO_BUCKET", ""),
 		TickSecret:        get("TICK_SECRET", ""),
-		PublicURL:         get("PUBLIC_URL", "http://localhost:8080"),
+		PublicURL:         get("PUBLIC_URL", "http://localhost:5173"),
 		AdminEmails:       splitCSV(get("SPOTTER_ADMIN_EMAILS", "")),
 	}
 

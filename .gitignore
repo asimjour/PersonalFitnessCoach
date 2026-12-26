@@ -9,7 +9,15 @@ coverage.out
 .env
 .env.*
 !.env.example
+!web/.env.development
+!web/.env.test
 .spotter-storage/
+
+# Web build & test artifacts
+web/node_modules/
+web/dist/
+web/playwright-report/
+web/test-results/
 
 # OS & editor files
 .DS_Store

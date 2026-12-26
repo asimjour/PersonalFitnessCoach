@@ -139,8 +139,15 @@ func (s *Service) CreateUpload(ctx context.Context, caller db.Actor, in CreateVi
 	if err != nil {
 		return CreateUploadResult{}, false, domain.ValidationError("id", "valid device-generated UUID is required")
 	}
-	if strings.TrimSpace(in.ContentType) != "video/mp4" {
-		return CreateUploadResult{}, false, domain.ValidationError("content_type", "must be video/mp4")
+	contentType := strings.TrimSpace(in.ContentType)
+	var ext string
+	switch contentType {
+	case "video/mp4":
+		ext = ".mp4"
+	case "video/quicktime":
+		ext = ".mov"
+	default:
+		return CreateUploadResult{}, false, domain.ValidationError("content_type", "must be video/mp4 or video/quicktime")
 	}
 	if in.DurationMs < 1 || in.DurationMs > MaxDurationMs {
 		return CreateUploadResult{}, false, domain.ValidationError("duration_ms", "must be between 1 and 180000")
@@ -185,7 +192,7 @@ func (s *Service) CreateUpload(ctx context.Context, caller db.Actor, in CreateVi
 		if existErr == nil {
 			if existing.OwnerID != caller.ID ||
 				existing.CoachClientID != link.ID ||
-				existing.ContentType != in.ContentType ||
+				existing.ContentType != contentType ||
 				existing.DurationMs != in.DurationMs ||
 				existing.SizeBytes != in.SizeBytes ||
 				existing.SessionLogID != sessionLogID ||
@@ -200,13 +207,13 @@ func (s *Service) CreateUpload(ctx context.Context, caller db.Actor, in CreateVi
 			return fmt.Errorf("check existing video: %w", existErr)
 		}
 
-		storagePath := fmt.Sprintf("videos/%s/%s.mp4", db.UUIDString(link.ID), db.UUIDString(videoID))
+		storagePath := fmt.Sprintf("videos/%s/%s%s", db.UUIDString(link.ID), db.UUIDString(videoID), ext)
 		v, txErr := q.CreateVideo(ctx, db.CreateVideoParams{
 			ID:            videoID,
 			OwnerID:       caller.ID,
 			CoachClientID: link.ID,
 			StoragePath:   storagePath,
-			ContentType:   in.ContentType,
+			ContentType:   contentType,
 			DurationMs:    in.DurationMs,
 			SizeBytes:     in.SizeBytes,
 			SessionLogID:  sessionLogID,
@@ -328,7 +335,7 @@ func (s *Service) DownloadURL(ctx context.Context, caller db.Actor, videoIDStr s
 	}
 	switch row.Status {
 	case db.VideoStatusReady:
-		return s.store.SignedDownloadURL(ctx, row.StoragePath, s.clock.Now().UTC())
+		return s.store.SignedDownloadURL(ctx, row.StoragePath, row.ContentType, s.clock.Now().UTC())
 	case db.VideoStatusDeleted:
 		return storage.SignedDownload{}, fmt.Errorf("%w: video expired and was deleted", domain.ErrExpired)
 	default:
@@ -556,6 +563,110 @@ func (s *Service) ListThreads(ctx context.Context, caller db.Actor, linkIDStr, s
 		rows = rows[:pageSize]
 		last := rows[len(rows)-1]
 		enc, err := domain.EncodeCursor(domain.TimeIDCursor{
+			Time: last.CreatedAt.Time.UTC(),
+			ID:   db.UUIDString(last.ID),
+		})
+		if err != nil {
+			return ThreadPage{}, err
+		}
+		nextCursor = &enc
+	}
+
+	items := make([]ThreadView, 0, len(rows))
+	for _, r := range rows {
+		tv, err := hydrateThread(ctx, q, r)
+		if err != nil {
+			return ThreadPage{}, err
+		}
+		items = append(items, tv)
+	}
+	return ThreadPage{Items: items, NextCursor: nextCursor}, nil
+}
+
+type allThreadsCursor struct {
+	Rank int32     `json:"r"`
+	Time time.Time `json:"t"`
+	ID   string    `json:"i"`
+}
+
+func threadStatusRank(st db.ThreadStatus) int32 {
+	switch st {
+	case db.ThreadStatusOpen:
+		return 0
+	case db.ThreadStatusAnswered:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// ListAllThreads lists video threads across all links visible to a coach-side caller (or admin),
+// ordered waiting (open) first, then answered, then closed, newest first within each status.
+func (s *Service) ListAllThreads(ctx context.Context, caller db.Actor, statusFilter, cursor string, limit int) (ThreadPage, error) {
+	if caller.Role == db.ActorRoleClient {
+		return ThreadPage{}, fmt.Errorf("%w: clients must list video threads via their coaching link", domain.ErrForbidden)
+	}
+	pageSize, err := domain.NormalizeLimit(limit, 50, 200)
+	if err != nil {
+		return ThreadPage{}, err
+	}
+	var statusParam db.NullThreadStatus
+	if st := strings.TrimSpace(statusFilter); st != "" {
+		switch db.ThreadStatus(st) {
+		case db.ThreadStatusOpen, db.ThreadStatusAnswered, db.ThreadStatusClosed:
+			statusParam = db.NullThreadStatus{ThreadStatus: db.ThreadStatus(st), Valid: true}
+		default:
+			return ThreadPage{}, domain.ValidationError("status", "must be open, answered, or closed")
+		}
+	}
+
+	var cursorRank pgtype.Int4
+	var cursorCreatedAt pgtype.Timestamptz
+	var cursorID pgtype.UUID
+	if cursor != "" {
+		var c allThreadsCursor
+		if err := domain.DecodeCursor(cursor, &c); err != nil {
+			return ThreadPage{}, err
+		}
+		id, err := db.ParseUUID(c.ID)
+		if err != nil {
+			return ThreadPage{}, domain.ValidationError("cursor", "invalid cursor id")
+		}
+		cursorRank = pgtype.Int4{Int32: c.Rank, Valid: true}
+		cursorCreatedAt = db.Timestamptz(c.Time)
+		cursorID = id
+	}
+
+	q := db.New(s.pool)
+	var rows []db.VideoThread
+	if caller.Role == db.ActorRoleAdmin {
+		rows, err = q.ListVideoThreadsForAdmin(ctx, db.ListVideoThreadsForAdminParams{
+			Limit:           int32(pageSize + 1),
+			Status:          statusParam,
+			CursorRank:      cursorRank,
+			CursorCreatedAt: cursorCreatedAt,
+			CursorID:        cursorID,
+		})
+	} else {
+		rows, err = q.ListVideoThreadsForCoachSide(ctx, db.ListVideoThreadsForCoachSideParams{
+			Limit:           int32(pageSize + 1),
+			ViewerID:        caller.ID,
+			Status:          statusParam,
+			CursorRank:      cursorRank,
+			CursorCreatedAt: cursorCreatedAt,
+			CursorID:        cursorID,
+		})
+	}
+	if err != nil {
+		return ThreadPage{}, fmt.Errorf("list all video threads: %w", err)
+	}
+
+	var nextCursor *string
+	if len(rows) > pageSize {
+		rows = rows[:pageSize]
+		last := rows[len(rows)-1]
+		enc, err := domain.EncodeCursor(allThreadsCursor{
+			Rank: threadStatusRank(last.Status),
 			Time: last.CreatedAt.Time.UTC(),
 			ID:   db.UUIDString(last.ID),
 		})

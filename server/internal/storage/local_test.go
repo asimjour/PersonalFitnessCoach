@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,13 +55,16 @@ func TestLocalStorage_UploadStatDownloadExpiryAndDelete(t *testing.T) {
 		t.Fatalf("Stat after upload = (%+v, %v)", info, err)
 	}
 
-	dl, err := store.SignedDownloadURL(ctx, objPath, clk.Now())
+	dl, err := store.SignedDownloadURL(ctx, objPath, "video/mp4", clk.Now())
 	if err != nil {
 		t.Fatalf("SignedDownloadURL: %v", err)
 	}
 	getResp, err := srv.Client().Get(dl.URL)
 	if err != nil || getResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET download: err=%v status=%v", err, getResp)
+	}
+	if ct := getResp.Header.Get("Content-Type"); ct != "video/mp4" {
+		t.Fatalf("GET .mp4 Content-Type = %q, want video/mp4", ct)
 	}
 	got, _ := io.ReadAll(getResp.Body)
 	getResp.Body.Close()
@@ -86,4 +90,39 @@ func TestLocalStorage_UploadStatDownloadExpiryAndDelete(t *testing.T) {
 	if _, err := store.Stat(ctx, objPath); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("Stat after delete = %v, want ErrNotFound", err)
 	}
+
+	// R-V1: .mov serves video/quicktime Content-Type.
+	movPath := "videos/link-1/vid-2.mov"
+	movUp, err := store.SignedUploadURL(ctx, movPath, "video/quicktime", int64(len(payload)), clk.Now())
+	if err != nil {
+		t.Fatalf("SignedUploadURL .mov: %v", err)
+	}
+	movReq, _ := http.NewRequest(movUp.Method, movUp.URL, bytes.NewReader(payload))
+	movReq.Header.Set("Content-Type", "video/quicktime")
+	movResp, err := srv.Client().Do(movReq)
+	if err != nil || movResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT .mov: err=%v resp=%v", err, movResp)
+	}
+	movResp.Body.Close()
+	movInfo, err := store.Stat(ctx, movPath)
+	if err != nil || movInfo.ContentType != "video/quicktime" {
+		t.Fatalf("Stat .mov = (%+v, %v)", movInfo, err)
+	}
+	movDL, err := store.SignedDownloadURL(ctx, movPath, "video/quicktime", clk.Now())
+	if err != nil {
+		t.Fatalf("SignedDownloadURL .mov: %v", err)
+	}
+	movGet, err := srv.Client().Get(movDL.URL)
+	if err != nil || movGet.StatusCode != http.StatusOK || movGet.Header.Get("Content-Type") != "video/quicktime" {
+		t.Fatalf("GET .mov: err=%v resp=%v", err, movGet)
+	}
+	movGet.Body.Close()
+
+	// Tampering with signed ct query parameter is rejected with 403.
+	tampered := strings.ReplaceAll(movDL.URL, "video%2Fquicktime", "text%2Fhtml")
+	tamperedResp, err := srv.Client().Get(tampered)
+	if err != nil || tamperedResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on tampered ct param, got err=%v resp=%v", err, tamperedResp)
+	}
+	tamperedResp.Body.Close()
 }

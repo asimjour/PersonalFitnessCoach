@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	fbauth "firebase.google.com/go/v4/auth"
+
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
@@ -53,7 +55,7 @@ func TestDevVerifier_R_A3(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyIDToken: %v", err)
 	}
-	if id.UID != "u1" || id.Email != "amir@example.com" || id.Name != "amir" {
+	if id.UID != "u1" || id.Email != "amir@example.com" || id.Name != "amir" || !id.EmailVerified {
 		t.Fatalf("unexpected identity: %+v", id)
 	}
 
@@ -166,5 +168,142 @@ func TestAuthenticator_R_A1_R_A2_R_A3(t *testing.T) {
 	}
 	if _, err := authenticator.Authenticate(ctx, fullKey); !errors.Is(err, domain.ErrUnauthenticated) {
 		t.Fatalf("R-A2 expected ErrUnauthenticated for revoked key, got %v", err)
+	}
+}
+
+type stubVerifier struct {
+	identities map[string]auth.Identity
+}
+
+func (s stubVerifier) VerifyIDToken(_ context.Context, token string) (auth.Identity, error) {
+	id, ok := s.identities[token]
+	if !ok {
+		return auth.Identity{}, domain.ErrUnauthenticated
+	}
+	return id, nil
+}
+
+func TestIdentityFromFirebaseToken_EmailVerified_R_R5(t *testing.T) {
+	t.Parallel()
+
+	verified := auth.IdentityFromFirebaseToken(&fbauth.Token{
+		UID: "fb-1",
+		Claims: map[string]any{
+			"email":          "owner@example.com",
+			"email_verified": true,
+			"name":           "Owner",
+		},
+	})
+	if !verified.EmailVerified || verified.Email != "owner@example.com" {
+		t.Fatalf("expected EmailVerified=true, got %+v", verified)
+	}
+
+	unverified := auth.IdentityFromFirebaseToken(&fbauth.Token{
+		UID: "fb-2",
+		Claims: map[string]any{
+			"email":          "owner@example.com",
+			"email_verified": false,
+		},
+	})
+	if unverified.EmailVerified {
+		t.Fatalf("expected EmailVerified=false, got %+v", unverified)
+	}
+
+	missing := auth.IdentityFromFirebaseToken(&fbauth.Token{
+		UID: "fb-3",
+		Claims: map[string]any{
+			"email": "owner@example.com",
+		},
+	})
+	if missing.EmailVerified {
+		t.Fatalf("expected missing email_verified claim to default false, got %+v", missing)
+	}
+}
+
+func TestAuthenticator_R_R5_AdminEmailRequiresVerifiedEmail(t *testing.T) {
+	t.Parallel()
+
+	pool := testkit.NewDB(t)
+	clk := clock.NewFake(time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC))
+	ctx := context.Background()
+
+	verifier := stubVerifier{
+		identities: map[string]auth.Identity{
+			"new-unverified-listed": {
+				UID:           "uid-new-unverified",
+				Email:         "owner@example.com",
+				EmailVerified: false,
+				Name:          "Impostor",
+			},
+			"existing-unverified-listed": {
+				UID:           "uid-existing",
+				Email:         "owner@example.com",
+				EmailVerified: false,
+				Name:          "Existing Unverified",
+			},
+			"existing-verified-listed": {
+				UID:           "uid-existing",
+				Email:         "OWNER@example.com",
+				EmailVerified: true,
+				Name:          "Existing Verified",
+			},
+			"new-verified-listed": {
+				UID:           "uid-new-verified",
+				Email:         "owner@example.com",
+				EmailVerified: true,
+				Name:          "Verified Owner",
+			},
+			"verified-unlisted": {
+				UID:           "uid-unlisted",
+				Email:         "regular@example.com",
+				EmailVerified: true,
+				Name:          "Regular User",
+			},
+		},
+	}
+
+	// Seed an existing client account before admin email check runs.
+	baseAuth := auth.NewAuthenticator(pool, clk, verifier, nil)
+	seeded, err := baseAuth.Authenticate(ctx, "existing-unverified-listed")
+	if err != nil || seeded.Role != db.ActorRoleClient {
+		t.Fatalf("seed existing account: got (%+v, %v)", seeded, err)
+	}
+
+	adminAuth := auth.NewAuthenticator(pool, clk, verifier, []string{"owner@example.com"})
+
+	// 1. Listed but unverified email on a NEW account stays client.
+	a1, err := adminAuth.Authenticate(ctx, "new-unverified-listed")
+	if err != nil || a1.Role != db.ActorRoleClient {
+		t.Fatalf("R-R5 listed unverified new account must stay client, got (%+v, %v)", a1, err)
+	}
+
+	// 2. Listed but unverified email on an EXISTING account stays client.
+	a2, err := adminAuth.Authenticate(ctx, "existing-unverified-listed")
+	if err != nil || a2.ID != seeded.ID || a2.Role != db.ActorRoleClient {
+		t.Fatalf("R-R5 listed unverified existing account must stay client, got (%+v, %v)", a2, err)
+	}
+
+	// 3. Listed and verified email on an EXISTING account is promoted to admin.
+	a3, err := adminAuth.Authenticate(ctx, "existing-verified-listed")
+	if err != nil || a3.ID != seeded.ID || a3.Role != db.ActorRoleAdmin {
+		t.Fatalf("R-R5 listed verified existing account must become admin, got (%+v, %v)", a3, err)
+	}
+
+	// 4. Listed and verified email on a NEW account becomes admin.
+	a4, err := adminAuth.Authenticate(ctx, "new-verified-listed")
+	if err != nil || a4.Role != db.ActorRoleAdmin {
+		t.Fatalf("R-R5 listed verified new account must become admin, got (%+v, %v)", a4, err)
+	}
+
+	// 5. Unlisted verified email stays client.
+	a5, err := adminAuth.Authenticate(ctx, "verified-unlisted")
+	if err != nil || a5.Role != db.ActorRoleClient {
+		t.Fatalf("R-R5 unlisted verified account must stay client, got (%+v, %v)", a5, err)
+	}
+
+	// 6. Removing email from SPOTTER_ADMIN_EMAILS does not demote an existing admin.
+	stillAdmin, err := baseAuth.Authenticate(ctx, "existing-verified-listed")
+	if err != nil || stillAdmin.Role != db.ActorRoleAdmin {
+		t.Fatalf("R-R5 removing email must not demote admin, got (%+v, %v)", stillAdmin, err)
 	}
 }

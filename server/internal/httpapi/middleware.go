@@ -70,6 +70,14 @@ func maxBodyLimit(limit int64) func(http.Handler) http.Handler {
 	}
 }
 
+// noStoreCacheControl sets Cache-Control: no-store on every /v1 response (W-H2).
+func noStoreCacheControl(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // auditAdmin emits a structured audit log entry for every request under /v1/admin (Milestone S7).
 func auditAdmin(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

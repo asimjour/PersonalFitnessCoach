@@ -19,7 +19,7 @@
 
 ## 2.2 Request flow
 1. Middleware: request id, structured logging, panic recovery, 30 s timeout, body limit.
-2. Authentication middleware resolves the caller to an **actor** (see `04-domain-rules.md` §4.1). Unauthenticated requests get 401, except `/healthz`.
+2. Authentication middleware resolves the caller to an **actor** (see `04-domain-rules.md` §4.1). Unauthenticated requests get 401, except `/health` (and local alias `/healthz`).
 3. The handler decodes and validates input, then calls a domain service.
 4. The domain service checks access with `internal/access`, runs the rule inside a transaction, writes rows and events, and returns a result.
 5. After the transaction commits, the notifier is invoked for events that map to push notifications (best effort; failures are logged, never fail the request).
@@ -56,7 +56,8 @@ Domain packages never import `httpapi` or `net/http`.
 | `SPOTTER_CONTROLLABLE_CLOCK` | `1` enables the admin clock endpoints | off; refuse in `prod` |
 | `VIDEO_BUCKET` | GCS bucket name | required in `dev`/`prod` |
 | `TICK_SECRET` | shared secret required in the `X-Tick-Secret` header of `/internal/tick` | required in `dev`/`prod` |
-| `PUBLIC_URL` | base URL used in invitation links | `http://localhost:8080` |
+| `PUBLIC_URL` | base URL used in invitation links | `http://localhost:5173` |
+| `SPOTTER_ADMIN_EMAILS` | comma-separated human emails granted `admin` role on sign-in (R-R5) | empty (`make run` defaults to `admin@example.com`) |
 
 ## 2.6 Time
 All rules read time from `clock.Clock`. Store all timestamps as `timestamptz` in UTC. Each actor has an IANA `timezone` (default `UTC`) used only for the daily briefing time.

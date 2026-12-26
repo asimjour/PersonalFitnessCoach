@@ -3,11 +3,13 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -253,6 +255,30 @@ func (s *Service) List(ctx context.Context, caller db.Actor, in ListInput) (Feed
 		Events:     events,
 		NextCursor: nextCursor,
 	}, nil
+}
+
+// GetCursor returns an opaque cursor for the latest committed event visible to caller,
+// or "" if no visible committed event exists yet (EV-8, W-E1).
+func (s *Service) GetCursor(ctx context.Context, caller db.Actor) (string, error) {
+	q := db.New(s.pool)
+	if caller.Role == db.ActorRoleAdmin {
+		row, err := q.GetLatestEventCursorForAdmin(ctx)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", nil
+			}
+			return "", fmt.Errorf("get latest admin event cursor: %w", err)
+		}
+		return EncodeFeedCursor(row.Txid, row.ID)
+	}
+	row, err := q.GetLatestEventCursorForActor(ctx, caller.ID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", fmt.Errorf("get latest actor event cursor: %w", err)
+	}
+	return EncodeFeedCursor(row.Txid, row.ID)
 }
 
 func toEventView(

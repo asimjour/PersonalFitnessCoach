@@ -11,6 +11,87 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getLatestEventCursorForActor = `-- name: GetLatestEventCursorForActor :one
+SELECT
+  e.id,
+  e.txid::text AS txid
+FROM events e
+LEFT JOIN coach_clients cc ON cc.id = e.coach_client_id
+LEFT JOIN coach_profiles cp ON cp.actor_id = cc.coach_id
+WHERE e.txid < pg_snapshot_xmin(pg_current_snapshot())
+  AND (
+    -- Actor-level events targeted directly at this actor.
+    (e.coach_client_id IS NULL AND e.subject_type = 'actor' AND e.subject_id = $1::uuid)
+    OR
+    -- Coach-side visibility (coach, active assistant, or active supervisor of an AI coach).
+    (
+      e.coach_client_id IS NOT NULL
+      AND (
+        cc.coach_id = $1::uuid
+        OR (
+          cc.status = 'active'
+          AND EXISTS (
+            SELECT 1 FROM assistant_links al
+            WHERE al.assistant_id = $1::uuid
+              AND al.coach_id = cc.coach_id
+          )
+        )
+        OR (
+          cc.status = 'active'
+          AND cp.supervisor_id = $1::uuid
+        )
+      )
+    )
+    OR
+    -- Client visibility (R-X4, EV-4): never see drafts, escalation internals, coach alerts, or hidden sessions.
+    (
+      e.coach_client_id IS NOT NULL
+      AND cc.client_id = $1::uuid
+      AND e.type NOT LIKE 'draft.%'
+      AND e.type NOT LIKE 'escalation.%'
+      AND e.type NOT IN ('queue.low', 'client.inactive')
+      AND NOT (e.type = 'session.created' AND COALESCE((e.payload->>'visible')::boolean, false) = false)
+      AND NOT (e.type = 'session.updated' AND COALESCE((e.payload->>'visible_to_client')::boolean, false) = false)
+    )
+  )
+ORDER BY e.txid DESC, e.id DESC
+LIMIT 1
+`
+
+type GetLatestEventCursorForActorRow struct {
+	ID   int64
+	Txid string
+}
+
+func (q *Queries) GetLatestEventCursorForActor(ctx context.Context, viewerID pgtype.UUID) (GetLatestEventCursorForActorRow, error) {
+	row := q.db.QueryRow(ctx, getLatestEventCursorForActor, viewerID)
+	var i GetLatestEventCursorForActorRow
+	err := row.Scan(&i.ID, &i.Txid)
+	return i, err
+}
+
+const getLatestEventCursorForAdmin = `-- name: GetLatestEventCursorForAdmin :one
+SELECT
+  e.id,
+  e.txid::text AS txid
+FROM events e
+WHERE e.txid < pg_snapshot_xmin(pg_current_snapshot())
+ORDER BY e.txid DESC, e.id DESC
+LIMIT 1
+`
+
+type GetLatestEventCursorForAdminRow struct {
+	ID   int64
+	Txid string
+}
+
+func (q *Queries) GetLatestEventCursorForAdmin(ctx context.Context) (GetLatestEventCursorForAdminRow, error) {
+	row := q.db.QueryRow(ctx, getLatestEventCursorForAdmin)
+	var i GetLatestEventCursorForAdminRow
+	err := row.Scan(&i.ID, &i.Txid)
+	return i, err
+}
+
 const insertEvent = `-- name: InsertEvent :one
 INSERT INTO events (
   occurred_at,

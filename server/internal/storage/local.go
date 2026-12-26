@@ -70,7 +70,7 @@ func (l *Local) SignedUploadURL(_ context.Context, objectPath, contentType strin
 	}
 	exp := now.UTC().Add(UploadURLTTL)
 	return SignedUpload{
-		URL:    l.signedURL("put", clean, exp),
+		URL:    l.signedURL("put", clean, "", exp),
 		Method: http.MethodPut,
 		Headers: map[string]string{
 			"Content-Type": contentType,
@@ -80,14 +80,15 @@ func (l *Local) SignedUploadURL(_ context.Context, objectPath, contentType strin
 }
 
 // SignedDownloadURL returns a signed GET URL under /dev-storage/ valid for DownloadURLTTL (15m).
-func (l *Local) SignedDownloadURL(_ context.Context, objectPath string, now time.Time) (SignedDownload, error) {
+// The stored contentType is HMAC-signed into the URL so downloads always serve the recorded Content-Type (R-V1).
+func (l *Local) SignedDownloadURL(_ context.Context, objectPath, contentType string, now time.Time) (SignedDownload, error) {
 	clean, err := cleanObjectPath(objectPath)
 	if err != nil {
 		return SignedDownload{}, err
 	}
 	exp := now.UTC().Add(DownloadURLTTL)
 	return SignedDownload{
-		URL:       l.signedURL("get", clean, exp),
+		URL:       l.signedURL("get", clean, strings.TrimSpace(contentType), exp),
 		ExpiresAt: exp,
 	}, nil
 }
@@ -107,7 +108,7 @@ func (l *Local) Stat(_ context.Context, objectPath string) (ObjectInfo, error) {
 	}
 	return ObjectInfo{
 		SizeBytes:   info.Size(),
-		ContentType: "video/mp4",
+		ContentType: contentTypeForPath(objectPath),
 	}, nil
 }
 
@@ -137,6 +138,7 @@ func (l *Local) Handler() http.Handler {
 		op := q.Get("op")
 		expStr := q.Get("exp")
 		sig := q.Get("sig")
+		ct := strings.TrimSpace(q.Get("ct"))
 
 		expUnix, err := strconv.ParseInt(expStr, 10, 64)
 		if err != nil || sig == "" {
@@ -152,13 +154,13 @@ func (l *Local) Handler() http.Handler {
 		switch r.Method {
 		case http.MethodPut:
 			wantOp = "put"
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead:
 			wantOp = "get"
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if op != wantOp || !hmac.Equal([]byte(sig), []byte(l.sign(op, clean, expUnix))) {
+		if op != wantOp || !hmac.Equal([]byte(sig), []byte(l.sign(op, clean, ct, expUnix))) {
 			http.Error(w, "invalid signature", http.StatusForbidden)
 			return
 		}
@@ -201,7 +203,7 @@ func (l *Local) Handler() http.Handler {
 			}
 			w.WriteHeader(http.StatusOK)
 
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead:
 			f, err := os.Open(full)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
@@ -212,25 +214,36 @@ func (l *Local) Handler() http.Handler {
 				return
 			}
 			defer f.Close()
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = io.Copy(w, f)
+			info, err := f.Stat()
+			if err != nil {
+				http.Error(w, "storage error", http.StatusInternalServerError)
+				return
+			}
+			if ct == "" {
+				ct = contentTypeForPath(clean)
+			}
+			w.Header().Set("Content-Type", ct)
+			http.ServeContent(w, r, path.Base(clean), info.ModTime(), f)
 		}
 	})
 }
 
-func (l *Local) signedURL(op, cleanPath string, exp time.Time) string {
+func (l *Local) signedURL(op, cleanPath, contentType string, exp time.Time) string {
 	expUnix := exp.UTC().Unix()
-	sig := l.sign(op, cleanPath, expUnix)
+	sig := l.sign(op, cleanPath, contentType, expUnix)
 	q := url.Values{}
 	q.Set("op", op)
+	if contentType != "" {
+		q.Set("ct", contentType)
+	}
 	q.Set("exp", strconv.FormatInt(expUnix, 10))
 	q.Set("sig", sig)
 	return fmt.Sprintf("%s/dev-storage/%s?%s", l.baseURL, cleanPath, q.Encode())
 }
 
-func (l *Local) sign(op, cleanPath string, expUnix int64) string {
+func (l *Local) sign(op, cleanPath, contentType string, expUnix int64) string {
 	mac := hmac.New(sha256.New, l.secret)
-	fmt.Fprintf(mac, "%s|%s|%d", op, cleanPath, expUnix)
+	fmt.Fprintf(mac, "%s|%s|%s|%d", op, cleanPath, contentType, expUnix)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -240,6 +253,15 @@ func (l *Local) diskPath(objectPath string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(l.rootDir, filepath.FromSlash(clean)), nil
+}
+
+func contentTypeForPath(objectPath string) string {
+	switch strings.ToLower(path.Ext(strings.TrimSpace(objectPath))) {
+	case ".mov":
+		return "video/quicktime"
+	default:
+		return "video/mp4"
+	}
 }
 
 func cleanObjectPath(raw string) (string, error) {

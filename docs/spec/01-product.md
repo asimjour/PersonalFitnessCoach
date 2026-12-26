@@ -5,7 +5,7 @@ A coaching platform. **Clients** train with a **coach**, who keeps a short queue
 
 A coach can be a **human** or an **AI agent**. Human coaches can also have an **AI assistant** that drafts content for them to approve. Users always see when AI was involved.
 
-At launch: about 10 coaches. The server is built first; mobile and web apps come later and will be thin.
+At launch: about 10 coaches. The server is built first, then one web app with a member view and a coach view (`10-web-app.md`), then the Android app. All apps are thin.
 
 ## Glossary
 | Term | Meaning |
@@ -71,4 +71,4 @@ At launch: about 10 coaches. The server is built first; mobile and web apps come
 3. Uses the command-line client and demo data to exercise the whole system.
 
 ## Non-goals for this phase
-See `AGENTS.md` section 1. In short: no apps, no AI logic, no payments, no whole-session video splitting.
+See `AGENTS.md` section 1. In short: no app other than the web app in `web/`, no AI logic, no payments, no whole-session video splitting.

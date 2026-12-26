@@ -219,7 +219,7 @@ CREATE TABLE videos (
   owner_id      uuid NOT NULL REFERENCES actors(id),
   coach_client_id uuid NOT NULL REFERENCES coach_clients(id),
   storage_path  text NOT NULL,
-  content_type  text NOT NULL,                       -- video/mp4
+  content_type  text NOT NULL CHECK (content_type IN ('video/mp4', 'video/quicktime')),
   duration_ms   integer NOT NULL CHECK (duration_ms BETWEEN 1 AND 180000),
   size_bytes    bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 524288000),
   status        video_status NOT NULL DEFAULT 'pending',

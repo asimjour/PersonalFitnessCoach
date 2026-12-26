@@ -21,6 +21,7 @@ The `events` table is an append-only log of every state change. It serves:
   This guarantees a consumer that keeps calling with the returned cursor sees every visible event exactly once, in commit-safe order. Write a concurrency test that proves it (two overlapping transactions committing in reverse order).
 - **EV-6** `after` omitted = from the beginning. `limit` default 100, max 500. Filters: `types` (comma-separated), `link_id`.
 - **EV-7** Response: `{"events": [{"id", "type", "occurred_at", "link_id", "actor": {"id", "kind"}, "subject": {"type", "id"}, "payload"}], "next_cursor"}`. `next_cursor` equals the input cursor when there is nothing new.
+- **EV-8** `GET /v1/events/cursor` returns `{"cursor": "<opaque>"}` encoding the `(txid, id)` of the latest event visible to the caller (EV-4) whose `txid < pg_snapshot_xmin(pg_current_snapshot())`, or `""` when no visible committed event exists yet. An empty cursor means the next poll omits `after`.
 
 ## 6.4 Event types
 | Type | Subject | Payload | Push notification to |

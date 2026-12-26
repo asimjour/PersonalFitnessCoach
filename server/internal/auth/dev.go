@@ -36,8 +36,9 @@ func (DevVerifier) VerifyIDToken(_ context.Context, token string) (Identity, err
 	}
 
 	return Identity{
-		UID:   uid,
-		Email: email,
-		Name:  name,
+		UID:           uid,
+		Email:         email,
+		EmailVerified: true,
+		Name:          name,
 	}, nil
 }

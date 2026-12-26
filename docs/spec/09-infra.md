@@ -8,14 +8,14 @@
 | `dev` | Google Cloud project (owner provides the id) | Firebase | controllable | GCS | FCM |
 | `prod` | separate Google Cloud project, later | Firebase | real | GCS | FCM |
 
-## 9.2 Google Cloud resources (`infra/setup.sh PROJECT_ID [REGION]`)
+## 9.2 Google Cloud resources (`infra/setup.sh PROJECT_ID [REGION] [GITHUB_REPO] [WEB_ORIGINS]`)
 Write an idempotent bash script (safe to re-run) that the owner runs once per project in Cloud Shell. It must:
-- Enable APIs: Cloud Run, Cloud SQL Admin, Artifact Registry, IAM, IAM Credentials, STS, Secret Manager, Cloud Storage, Cloud Scheduler, Firebase Management.
+- Enable APIs: Cloud Run, Cloud SQL Admin, Artifact Registry, IAM, IAM Credentials, STS, Secret Manager, Cloud Storage, Cloud Scheduler, Firebase Management, Firebase Hosting.
 - Create Artifact Registry repo `spotter` (Docker).
 - Create Cloud SQL Postgres 16 instance `spotter-db` (smallest shared-core tier, 10 GB, automatic storage increase, daily backups), database `spotter`, user `spotter` with a random password, and secret `database-url` holding a Cloud SQL Unix-socket URL.
-- Create a private bucket `<project>-videos` (uniform access, public access prevention, lifecycle delete after 190 days as a safety net behind R-V7).
+- Create a private bucket `<project>-videos` (uniform access, public access prevention, lifecycle delete after 190 days as a safety net behind R-V7), and set its CORS policy (W-H4) from `WEB_ORIGINS` (4th positional comma-separated argument wins over `WEB_ORIGINS` env var, which wins over default `https://<project>.web.app,https://<project>.firebaseapp.com,http://localhost:5173`).
 - Create secret `tick-secret` (random).
-- Service accounts: `spotter-api` (Cloud SQL client, Secret Manager accessor, object admin on the bucket, token creator on itself for signed URLs, Firebase Cloud Messaging sender) and `github-deployer` (Cloud Run admin, Artifact Registry writer, service account user on `spotter-api`).
+- Service accounts: `spotter-api` (Cloud SQL client, Secret Manager accessor, object admin on the bucket, token creator on itself for signed URLs, Firebase Cloud Messaging sender) and `github-deployer` (Cloud Run admin, Cloud Run viewer, Firebase Hosting admin, Artifact Registry writer, service account user on `spotter-api`).
 - Workload Identity Federation pool `github` with provider `github-oidc`, restricted to the owner's repository, so GitHub Actions deploys **without any service account key**.
 - Cloud Scheduler job `spotter-tick`: every 15 minutes, `POST <service-url>/internal/tick` with header `X-Tick-Secret` (created after the first deploy; the script prints the command if the service does not exist yet).
 - Print the values the owner must add as GitHub repository variables (`GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_REGION`).
@@ -25,7 +25,7 @@ Multi-stage `server/Dockerfile`: build a static binary with the Go toolchain ima
 
 ## 9.4 CI and deploy (GitHub Actions)
 - `ci.yml` on every pull request and push to `main`: Postgres 16 service, `make check`, scenarios, coverage, Docker build.
-- `deploy-dev.yml` on push to `main` (and manual dispatch): authenticate through Workload Identity Federation, build and push the image, deploy Cloud Run service `spotter-api` with the `spotter-api` service account, the Cloud SQL instance attached, env vars (`SPOTTER_ENV=dev`, `SPOTTER_VERSION`, `FIREBASE_PROJECT_ID`, `VIDEO_BUCKET`, `PUBLIC_URL`, `SPOTTER_CONTROLLABLE_CLOCK=1`) and secrets (`DATABASE_URL`, `TICK_SECRET`), min instances 0, max 3, unauthenticated invocation allowed (the API does its own auth). Finish with a smoke test of `/healthz`. Skip the job when `GCP_PROJECT_NUMBER` is not set.
+- `deploy-dev.yml` on push to `main` (and manual dispatch): authenticate through Workload Identity Federation, build and push the image, deploy Cloud Run service `spotter-api` with the `spotter-api` service account, the Cloud SQL instance attached, env vars (`SPOTTER_ENV=dev`, `SPOTTER_VERSION`, `FIREBASE_PROJECT_ID`, `VIDEO_BUCKET`, `PUBLIC_URL` from `WEB_PUBLIC_URL` repo variable when set else the Cloud Run URL, `SPOTTER_CONTROLLABLE_CLOCK=1`) and secrets (`DATABASE_URL`, `TICK_SECRET`), min instances 0, max 3, unauthenticated invocation allowed (the API does its own auth). Finish with a smoke test of `/health`. Skip the job when `GCP_PROJECT_NUMBER` is not set.
 
 ## 9.5 Security checklist
 - No secrets in the repository, logs or event payloads.

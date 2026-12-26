@@ -1,6 +1,6 @@
-# Spotter 24/7 server: instructions for the coding agent
+# Spotter 24/7: instructions for the coding agent
 
-You are building the **server side** of Spotter 24/7, a fitness coaching platform. Clients follow training plans from a coach, log workouts, share videos and chat. A coach can be a **human** or an **AI agent**. Video feedback (timestamped comments on a user's training video) is the core feature.
+You are building the **server** and the **web app** of Spotter 24/7, a fitness coaching platform. Clients follow training plans from a coach, log workouts, share videos and chat. A coach can be a **human** or an **AI agent**. Video feedback (timestamped comments on a user's training video) is the core feature.
 
 Read this file fully before every task. The detailed specification lives in `docs/spec/`. Read the spec files named for a task before writing code for it.
 
@@ -8,9 +8,11 @@ Read this file fully before every task. The detailed specification lives in `doc
 
 ### Build
 - A Go HTTP API server, its Postgres schema, background timers, tests, a command-line client, demo seed data, and Google Cloud deployment.
+- The **web app** in `web/`: one React app with a member view (phone browser) and a coach view (laptop), as specified in `docs/spec/10-web-app.md` and built in the order of `docs/spec/11-web-milestones.md`. Start a web milestone only when the server milestones it depends on are done.
 
 ### Do NOT build (out of scope until the owner says otherwise)
-- **No client apps.** No Android, iOS, web front end, HTML pages, templates or UI of any kind.
+- **No other client apps.** No Android or iOS app, and no UI outside `web/` (no server-rendered HTML or templates in the Go server).
+- In the web app: no offline outbox, no service worker, no background upload, no browser push notifications (see `docs/spec/10-web-app.md` §10.2).
 - **No AI agents and no AI logic.** Do not add LLM SDKs (Gemini, OpenAI, Anthropic, Vertex AI or similar), prompts, embeddings or model calls. The server only provides the *infrastructure* that external AI agents will use later: agent accounts with API keys, the event feed, drafts and approvals, escalations and provenance. The only "agent" you write is the scripted **stub agent** used in tests (see `docs/spec/07-testing.md`), which follows fixed rules and calls no model.
 - No payments, subscriptions or billing.
 - No automatic splitting of whole-session videos into clips (planned for later).
@@ -19,8 +21,8 @@ Read this file fully before every task. The detailed specification lives in `doc
 If a task seems to need anything on this list, stop and ask the owner instead of building it.
 
 ## 2. Product principles (they shape every design choice)
-1. **Server first, thin clients.** All business rules live on the server. Future apps only display what the API returns and send what the user does. Never push a rule onto a client.
-2. **Testable on its own.** Every feature must be usable and tested through the API, with no app.
+1. **Server first, thin clients.** All business rules live on the server. The web app and future apps only display what the API returns and send what the user does. Never push a rule onto a client.
+2. **Testable on its own.** Every feature must be usable and tested through the API, with no app. The web app is tested end to end against the real server.
 3. **Humans and AI agents are both actors.** They use the same API and the same permission checks. Never add an endpoint only one kind can use, except admin endpoints.
 4. **Transparency.** Every piece of user-visible content records who wrote it and whether AI was involved (see provenance in `docs/spec/04-domain-rules.md`).
 5. **Offline-friendly.** Records created by a client device carry device-generated UUIDs, and creating them must be idempotent.
@@ -44,6 +46,7 @@ If a task seems to need anything on this list, stop and ask the owner instead of
 | Config | Environment variables only |
 | Hosting | Google Cloud Run + Cloud SQL + Cloud Scheduler + Secret Manager, region `us-central1` |
 | CI | GitHub Actions |
+| Web app | TypeScript + React + Vite, hosted on Firebase Hosting; full list in `docs/spec/10-web-app.md` §10.3 |
 
 Add another dependency only when the standard library cannot reasonably do the job, and name it in the pull request description.
 
@@ -68,24 +71,27 @@ server/
   internal/notify/         push interface + FCM + fake
   internal/testkit/        test database, fake clock, API test client, scenario helpers
 infra/                     Google Cloud setup script and docs
+web/                       the web app (layout in docs/spec/10-web-app.md §10.4)
 docker-compose.yml         local Postgres
 Makefile                   common commands
 ```
 
 ## 5. How to work
-1. Work **one milestone at a time**, in the order in `docs/spec/08-milestones.md`. Do not start the next milestone until the current one meets its acceptance criteria.
+1. Work **one milestone at a time**, in the order in `docs/spec/08-milestones.md` (server) and `docs/spec/11-web-milestones.md` (web). Do not start the next milestone until the current one meets its acceptance criteria.
 2. For each task: read the relevant spec files, write or update the migration, then queries, then domain logic, then handlers, then `api/openapi.yaml`, then tests.
 3. **Business rules go in `internal/domain`**, never in handlers. Handlers parse input, call the domain, and write output.
 4. **Every state change writes its events in the same database transaction** (see `docs/spec/06-events.md`). A change without its event is a bug.
 5. **Every read and write goes through `internal/access`.** Never query another actor's data without the access check.
 6. **Never call `time.Now()` in domain code.** Use the injected `clock.Clock`.
 7. Keep `api/openapi.yaml` in sync in the same change as the handler. API tests validate responses against it, so drift fails the build.
-8. Run `make check` (format, vet, lint, tests) before you say a task is done. Show its output.
+8. Run `make check` (format, vet, lint, tests) before you say a task is done, plus `make web-check` and `make web-e2e` when `web/` or `api/openapi.yaml` changed. Show their output.
+   For web work, step 2 becomes: read the spec sections the milestone names, add any missing server support first (with its spec change and tests), regenerate API types, then build screens, then component tests, then the Playwright journeys.
 9. If the spec is ambiguous or contradicts itself, **ask the owner**. Do not guess on business rules. State any assumption you make in the pull request description.
 10. Use small, focused commits with clear messages. One pull request per milestone (or per part of a large milestone).
 
 ## 6. Definition of done (every task)
 - `make check` passes: `gofmt`, `go vet`, `staticcheck`, all tests including database tests.
+- For web work: `make web-check` and `make web-e2e` pass, and the milestone's journeys (`J-n`) pass at the viewports in `docs/spec/10-web-app.md` WT-1.
 - New behavior has tests: unit tests for rules, API tests for endpoints, and scenario tests where the milestone lists them.
 - `api/openapi.yaml` describes every new or changed endpoint.
 - Migrations apply cleanly on an empty database and have a working `Down`.
@@ -104,3 +110,5 @@ Makefile                   common commands
 | `docs/spec/07-testing.md` | Tests, the stub agent, the CLI, seed data |
 | `docs/spec/08-milestones.md` | Planning; what to build next and when it is done |
 | `docs/spec/09-infra.md` | Deployment, Google Cloud, CI |
+| `docs/spec/10-web-app.md` | Anything in `web/` |
+| `docs/spec/11-web-milestones.md` | Planning web work; what to build next and when it is done |

@@ -444,6 +444,7 @@ const upsertHumanActor = `-- name: UpsertHumanActor :one
 INSERT INTO actors (kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, created_at, updated_at)
 VALUES ('human', $1, $2, false, $3, $4, $5, $6, $6)
 ON CONFLICT (firebase_uid) DO UPDATE SET
+  role         = CASE WHEN EXCLUDED.role = 'admin' THEN 'admin'::actor_role ELSE actors.role END,
   email        = EXCLUDED.email,
   photo_url    = EXCLUDED.photo_url,
   display_name = CASE

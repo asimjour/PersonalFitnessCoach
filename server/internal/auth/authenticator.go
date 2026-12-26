@@ -101,8 +101,10 @@ func (a *Authenticator) authenticateHuman(ctx context.Context, token string) (db
 	}
 
 	initialRole := db.ActorRoleClient
-	if _, isAdmin := a.adminEmails[strings.ToLower(id.Email)]; isAdmin {
-		initialRole = db.ActorRoleAdmin
+	if id.EmailVerified {
+		if _, isAdmin := a.adminEmails[strings.ToLower(strings.TrimSpace(id.Email))]; isAdmin {
+			initialRole = db.ActorRoleAdmin
+		}
 	}
 
 	displayName := strings.TrimSpace(id.Name)

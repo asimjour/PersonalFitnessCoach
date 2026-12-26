@@ -8,10 +8,11 @@ import (
 
 // Identity is the verified human identity extracted from a Firebase ID token or dev token.
 type Identity struct {
-	UID      string
-	Email    string
-	Name     string
-	PhotoURL string
+	UID           string
+	Email         string
+	EmailVerified bool
+	Name          string
+	PhotoURL      string
 }
 
 // Verifier verifies human authentication tokens (Firebase ID tokens in prod/dev, dev tokens in local/test).
