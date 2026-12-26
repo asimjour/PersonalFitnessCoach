@@ -3,7 +3,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, homePathForRole, useAuth } from "./auth/AuthProvider";
 import { RequireRole } from "./auth/RequireRole";
 import { SignInPage } from "./auth/SignInPage";
+import { ChooseCoachPage } from "./member/ChooseCoachPage";
+import { InvitePage } from "./member/InvitePage";
+import { MePage } from "./member/MePage";
 import { MemberPlaceholderScreen, MemberShell } from "./member/MemberShell";
+import { MemberTodayPage } from "./member/MemberTodayPage";
+import { CoachClientsPage } from "./coach/CoachClientsPage";
+import { CoachExercisesPage } from "./coach/CoachExercisesPage";
+import { CoachInvitationsPage } from "./coach/CoachInvitationsPage";
+import { CoachProfilePage } from "./coach/CoachProfilePage";
 import { CoachPlaceholderScreen, CoachShell } from "./coach/CoachShell";
 import { AdminPage } from "./admin/AdminPage";
 
@@ -38,6 +46,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<RootRedirect />} />
       <Route path="/signin" element={<SignInPage />} />
+      <Route path="/invite/:token" element={<InvitePage />} />
 
       <Route
         path="/app"
@@ -47,15 +56,8 @@ export function AppRoutes() {
           </RequireRole>
         }
       >
-        <Route
-          index
-          element={
-            <MemberPlaceholderScreen
-              title="Today"
-              description="Your upcoming sessions will appear here once your coach sets up your queue."
-            />
-          }
-        />
+        <Route index element={<MemberTodayPage />} />
+        <Route path="coaches" element={<ChooseCoachPage />} />
         <Route
           path="history"
           element={
@@ -83,15 +85,7 @@ export function AppRoutes() {
             />
           }
         />
-        <Route
-          path="me"
-          element={
-            <MemberPlaceholderScreen
-              title="Me"
-              description="Manage your display name, unit preference, timezone, and coaching link here."
-            />
-          }
-        />
+        <Route path="me" element={<MePage />} />
       </Route>
 
       <Route
@@ -111,15 +105,7 @@ export function AppRoutes() {
             />
           }
         />
-        <Route
-          path="clients"
-          element={
-            <CoachPlaceholderScreen
-              title="Clients"
-              description="Your active clients and supervised AI-coach clients will appear here."
-            />
-          }
-        />
+        <Route path="clients" element={<CoachClientsPage />} />
         <Route
           path="videos"
           element={
@@ -147,33 +133,9 @@ export function AppRoutes() {
             />
           }
         />
-        <Route
-          path="exercises"
-          element={
-            <CoachPlaceholderScreen
-              title="Exercises"
-              description="Browse shared exercises and manage your custom exercise library here."
-            />
-          }
-        />
-        <Route
-          path="profile"
-          element={
-            <CoachPlaceholderScreen
-              title="Profile"
-              description="Edit your coaching bio, specialties, capacity, and preferences here."
-            />
-          }
-        />
-        <Route
-          path="invitations"
-          element={
-            <CoachPlaceholderScreen
-              title="Invitations"
-              description="Create and track client invitation links here."
-            />
-          }
-        />
+        <Route path="exercises" element={<CoachExercisesPage />} />
+        <Route path="profile" element={<CoachProfilePage />} />
+        <Route path="invitations" element={<CoachInvitationsPage />} />
       </Route>
 
       <Route

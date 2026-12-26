@@ -157,9 +157,28 @@ SELECT
   c.unit_pref AS client_unit_pref,
   c.timezone AS client_timezone,
   c.last_active_at AS client_last_active_at,
-  c.created_at AS client_created_at
+  c.created_at AS client_created_at,
+  co.id AS coach_id,
+  co.display_name AS coach_display_name,
+  co.kind AS coach_kind,
+  (
+    SELECT COUNT(*)::int4
+    FROM plan_sessions ps
+    WHERE ps.coach_client_id = cc.id
+      AND ps.status = 'queued'
+      AND ps.visible_from IS NOT NULL
+      AND ps.visible_from <= sqlc.arg('now')::timestamptz
+  ) AS visible_count,
+  (
+    SELECT COUNT(*)::int4
+    FROM plan_sessions ps
+    WHERE ps.coach_client_id = cc.id
+      AND ps.status = 'queued'
+      AND ps.visible_from IS NULL
+  ) AS hidden_count
 FROM coach_clients cc
 JOIN actors c ON c.id = cc.client_id
+JOIN actors co ON co.id = cc.coach_id
 JOIN coach_profiles cp ON cp.actor_id = cc.coach_id
 WHERE cc.status = 'active'
   AND (
@@ -173,6 +192,23 @@ WHERE cc.status = 'active'
   )
 ORDER BY cc.started_at DESC, cc.id DESC
 LIMIT $2;
+
+-- name: ListLatestCheckInsForLinks :many
+SELECT DISTINCT ON (ps.coach_client_id)
+  ps.coach_client_id AS link_id,
+  ci.id,
+  ci.session_log_id,
+  ci.effort,
+  ci.feeling,
+  ci.pain,
+  ci.pain_areas,
+  ci.note,
+  ci.created_at
+FROM check_ins ci
+JOIN session_logs sl ON sl.id = ci.session_log_id
+JOIN plan_sessions ps ON ps.id = sl.session_id
+WHERE ps.coach_client_id = ANY($1::uuid[])
+ORDER BY ps.coach_client_id, ci.created_at DESC, ci.id DESC;
 
 -- name: CreateInvitation :one
 INSERT INTO invitations (coach_id, token, expires_at, created_at)

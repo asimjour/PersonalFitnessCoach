@@ -1,0 +1,137 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider";
+import { useUpdateMeMutation } from "../api/queries/me";
+import { ErrorView } from "../components/ErrorView";
+import ui from "../styles/ui.module.css";
+
+export function MePage() {
+  const { me, signOut } = useAuth();
+  const updateMe = useUpdateMeMutation();
+
+  const [displayName, setDisplayName] = useState(me?.actor.display_name ?? "");
+  const [unitPref, setUnitPref] = useState<"kg" | "lb">(me?.actor.unit_pref ?? "kg");
+  const [timezone, setTimezone] = useState(me?.actor.timezone ?? "UTC");
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (me) {
+      setDisplayName(me.actor.display_name);
+      setUnitPref(me.actor.unit_pref);
+      setTimezone(me.actor.timezone);
+    }
+  }, [me]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    await updateMe.mutateAsync({
+      display_name: displayName.trim(),
+      unit_pref: unitPref,
+      timezone: timezone.trim() || "UTC",
+    });
+    setSaved(true);
+  };
+
+  return (
+    <div className={ui.stack}>
+      <h1 className={ui.pageTitle}>Me</h1>
+
+      <section className={ui.card} aria-labelledby="my-coach-heading">
+        <div className={ui.rowBetween}>
+          <div>
+            <h2 id="my-coach-heading" className={ui.sectionTitle}>
+              My coach
+            </h2>
+            {me?.link ? (
+              <p className={ui.muted}>
+                <strong>{me.link.coach.display_name}</strong>
+                {me.link.coach.kind === "agent" && (
+                  <>
+                    {" "}
+                    <span className={`${ui.badge} ${ui.badgeAi}`}>AI coach</span>
+                  </>
+                )}
+              </p>
+            ) : (
+              <p className={ui.muted}>You do not have an active coach yet.</p>
+            )}
+          </div>
+          <Link to="/app/coaches" className={ui.secondaryButton}>
+            {me?.link ? "Change coach" : "Choose a coach"}
+          </Link>
+        </div>
+      </section>
+
+      <section className={ui.card} aria-labelledby="account-prefs-heading">
+        <h2 id="account-prefs-heading" className={ui.sectionTitle}>
+          Account preferences
+        </h2>
+        <form className={ui.stack} onSubmit={(e) => void handleSubmit(e)}>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="me-name">
+              Display name
+            </label>
+            <input
+              id="me-name"
+              type="text"
+              className={ui.input}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className={ui.grid2}>
+            <div className={ui.field}>
+              <label className={ui.label} htmlFor="me-unit">
+                Weight unit
+              </label>
+              <select
+                id="me-unit"
+                className={ui.select}
+                value={unitPref}
+                onChange={(e) => setUnitPref(e.target.value as "kg" | "lb")}
+              >
+                <option value="kg">Kilograms (kg)</option>
+                <option value="lb">Pounds (lb)</option>
+              </select>
+            </div>
+
+            <div className={ui.field}>
+              <label className={ui.label} htmlFor="me-tz">
+                Timezone
+              </label>
+              <input
+                id="me-tz"
+                type="text"
+                className={ui.input}
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          {updateMe.error ? (
+            <ErrorView error={updateMe.error} title="Could not update preferences" />
+          ) : null}
+          {saved && (
+            <p className={ui.bannerSuccess} role="status">
+              Preferences saved.
+            </p>
+          )}
+
+          <div className={ui.row}>
+            <button type="submit" className={ui.primaryButton} disabled={updateMe.isPending}>
+              {updateMe.isPending ? "Saving…" : "Save preferences"}
+            </button>
+            <button type="button" className={ui.secondaryButton} onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

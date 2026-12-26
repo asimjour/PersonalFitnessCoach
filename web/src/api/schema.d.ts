@@ -1082,17 +1082,27 @@ export interface components {
             items: components["schemas"]["CoachCard"][];
             next_cursor: string | null;
         };
+        ClientCoachRef: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            /** @enum {string} */
+            kind: "human" | "agent";
+        };
         ClientSummary: {
             /** Format: uuid */
             link_id: string;
             client: components["schemas"]["Actor"];
+            coach: components["schemas"]["ClientCoachRef"];
             /** Format: date-time */
             started_at: string;
             /** Format: date-time */
             last_active_at: string | null;
             visible_count: number;
             hidden_count: number;
-            last_check_in: Record<string, never> | null;
+            last_check_in: components["schemas"]["CheckIn"] | null;
+            low_queue: boolean;
+            inactive: boolean;
         };
         ClientSummaryPage: {
             items: components["schemas"]["ClientSummary"][];

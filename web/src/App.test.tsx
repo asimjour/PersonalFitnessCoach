@@ -78,6 +78,12 @@ describe("App routing and shells (W-A2, W-A3, W-A4)", () => {
     setDevToken("dev:demo-maya:maya@example.com:Maya");
     server.use(
       http.get("http://localhost:3000/v1/me", () => HttpResponse.json(makeMe("client", "Maya"))),
+      http.get("http://localhost:3000/v1/coaches", () =>
+        HttpResponse.json({
+          items: [],
+          next_cursor: null,
+        } satisfies components["schemas"]["CoachCardPage"]),
+      ),
       http.get("http://localhost:3000/v1/events/cursor", () =>
         HttpResponse.json({ cursor: "" } satisfies components["schemas"]["EventCursorResponse"]),
       ),
@@ -140,6 +146,12 @@ describe("App routing and shells (W-A2, W-A3, W-A4)", () => {
       }),
       http.get("http://localhost:3000/v1/events/cursor", () =>
         HttpResponse.json({ cursor: "" } satisfies components["schemas"]["EventCursorResponse"]),
+      ),
+      http.get("http://localhost:3000/v1/coaches", () =>
+        HttpResponse.json({
+          items: [],
+          next_cursor: null,
+        } satisfies components["schemas"]["CoachCardPage"]),
       ),
     );
 
