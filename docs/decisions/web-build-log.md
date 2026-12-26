@@ -86,4 +86,14 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Completes every in-repo piece of F-4 and W6 safely without touching live cloud resources; remaining Firebase/dev-smoke steps are documented under "Waiting on the owner" in PR #7.
 - **Files touched:** `.github/workflows/deploy-dev.yml`, `web/public/manifest.webmanifest`, `web/public/icon.svg`, `web/public/icon-192.png`, `web/public/icon-512.png`, `web/index.html`, `web/README.md`, `web/e2e/w6-polish-and-a11y.spec.ts`.
 
+---
+
+## W7 — Admin page and cleanups
+
+### D-W7-1: Returning `api_keys` metadata (prefix only), `supervisor_id`, and `assistant_coach_ids` on `GET /v1/admin/actors`
+- **Question:** W7 requires `/admin` to be built only on the existing admin endpoints while also showing key prefixes after reload (J-9), revoking keys, showing/setting an AI coach's supervisor, and listing/unlinking assistants. Previously `GET /v1/admin/actors` returned bare `Actor` rows without keys, supervisor, or assistant links.
+- **Decision:** Keep the existing `GET /v1/admin/actors` endpoint and extend each returned item (`AdminActor`) with three admin-only fields batch-loaded per page: `api_keys` (`[{id, prefix, label, created_at, last_used_at, revoked_at}]` — never `key` or `key_hash`, per R-A4), `supervisor_id` (`uuid | null`), and `assistant_coach_ids` (`uuid[]`).
+- **Why:** Avoids adding new admin endpoints while giving `/admin` complete reload-safe server state (thin client W-1) and zero N+1 queries.
+- **Files touched:** `docs/spec/05-api.md`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `server/internal/db/queries/actors.sql`, `server/internal/db/actors.sql.go`, `server/internal/domain/actors/service.go`, `server/internal/httpapi/w7_api_test.go`.
+
 

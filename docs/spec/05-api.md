@@ -54,7 +54,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `PUT /v1/admin/coaches/{id}/supervisor` | `{supervisor_id}` → coach profile (target must be an AI coach; supervisor a human coach or admin) |
 | `POST /v1/admin/assistants` | `{assistant_id, coach_id}` → 201 |
 | `DELETE /v1/admin/assistants/{assistant_id}/{coach_id}` | → 204 |
-| `GET /v1/admin/actors?role=&kind=` | → list of actors |
+| `GET /v1/admin/actors?role=&kind=` | → list of `AdminActor` (`Actor` plus `api_keys: [{id, prefix, label, created_at, last_used_at, revoked_at}]` with prefix only per R-A4, `supervisor_id?`, and `assistant_coach_ids`) |
 
 ### Coaches and matching
 | Method and path | Who | Body → response |
@@ -62,7 +62,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `GET /v1/coaches` | clients | → list of `CoachCard {id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients}` (R-M1) |
 | `POST /v1/me/coach` | clients | `{coach_id}` or `{auto: true}` → `Link` (R-M2) |
 | `PATCH /v1/coach/profile` | coaches | `{bio?, specialties?, accepting_clients?, max_clients?}` → coach profile |
-| `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive}` |
+| `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive}`. Server-computed (D-W1-1): `visible_count` counts queued sessions with `visible_from <= now`; `hidden_count` counts queued sessions with `visible_from IS NULL`; `low_queue` is `hidden_count == 0` (R-Q8); `inactive` is `COALESCE(client.last_active_at, link.started_at) <= now - 7 days` (R-T1); `last_check_in` is the latest check-in on the link or `null` |
 | `GET /v1/links/{link_id}` | any relation | → `Link {id, coach, client, status, source, started_at, ended_at}` |
 | `POST /v1/invitations` | coaches | → 201 `{id, token, url, expires_at}` (`url` is `PUBLIC_URL + "/invite/" + token`, W-H3) |
 | `GET /v1/invitations` | coaches | → list |

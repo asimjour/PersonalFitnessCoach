@@ -89,3 +89,17 @@ WHERE actor_id = $1 AND fcm_token = $2;
 
 -- name: ListDevicesByActor :many
 SELECT * FROM devices WHERE actor_id = $1 ORDER BY updated_at DESC;
+
+-- name: ListAPIKeysByActorIDs :many
+SELECT * FROM api_keys
+WHERE actor_id = ANY($1::uuid[])
+ORDER BY created_at DESC, id DESC;
+
+-- name: ListCoachProfilesByActorIDs :many
+SELECT * FROM coach_profiles
+WHERE actor_id = ANY($1::uuid[]);
+
+-- name: ListAssistantLinksByAssistantIDs :many
+SELECT * FROM assistant_links
+WHERE assistant_id = ANY($1::uuid[])
+ORDER BY created_at ASC;

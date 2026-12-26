@@ -194,6 +194,41 @@ func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, erro
 	return i, err
 }
 
+const listAPIKeysByActorIDs = `-- name: ListAPIKeysByActorIDs :many
+SELECT id, actor_id, prefix, key_hash, label, last_used_at, revoked_at, created_at FROM api_keys
+WHERE actor_id = ANY($1::uuid[])
+ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) ListAPIKeysByActorIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ApiKey, error) {
+	rows, err := q.db.Query(ctx, listAPIKeysByActorIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApiKey{}
+	for rows.Next() {
+		var i ApiKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.Prefix,
+			&i.KeyHash,
+			&i.Label,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActors = `-- name: ListActors :many
 SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
 FROM actors
@@ -245,6 +280,66 @@ func (q *Queries) ListActors(ctx context.Context, arg ListActorsParams) ([]Actor
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastBriefingDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssistantLinksByAssistantIDs = `-- name: ListAssistantLinksByAssistantIDs :many
+SELECT assistant_id, coach_id, created_at FROM assistant_links
+WHERE assistant_id = ANY($1::uuid[])
+ORDER BY created_at ASC
+`
+
+func (q *Queries) ListAssistantLinksByAssistantIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]AssistantLink, error) {
+	rows, err := q.db.Query(ctx, listAssistantLinksByAssistantIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssistantLink{}
+	for rows.Next() {
+		var i AssistantLink
+		if err := rows.Scan(&i.AssistantID, &i.CoachID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCoachProfilesByActorIDs = `-- name: ListCoachProfilesByActorIDs :many
+SELECT actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at FROM coach_profiles
+WHERE actor_id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListCoachProfilesByActorIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]CoachProfile, error) {
+	rows, err := q.db.Query(ctx, listCoachProfilesByActorIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CoachProfile{}
+	for rows.Next() {
+		var i CoachProfile
+		if err := rows.Scan(
+			&i.ActorID,
+			&i.Bio,
+			&i.Specialties,
+			&i.AcceptingClients,
+			&i.MaxClients,
+			&i.SupervisorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

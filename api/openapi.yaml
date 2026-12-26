@@ -2356,6 +2356,70 @@ components:
           $ref: "#/components/schemas/Actor"
         api_key:
           $ref: "#/components/schemas/CreatedAPIKey"
+    APIKeySummary:
+      type: object
+      additionalProperties: false
+      required: [id, prefix, label, created_at, last_used_at, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: ["string", "null"]
+          format: date-time
+        revoked_at:
+          type: ["string", "null"]
+          format: date-time
+    AdminActor:
+      type: object
+      additionalProperties: false
+      required: [id, kind, role, display_name, email, photo_url, unit_pref, timezone, last_active_at, created_at, api_keys, supervisor_id, assistant_coach_ids]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        role:
+          type: string
+          enum: [client, coach, admin, none]
+        display_name:
+          type: string
+        email:
+          type: string
+        photo_url:
+          type: string
+        unit_pref:
+          type: string
+          enum: [kg, lb]
+        timezone:
+          type: string
+        last_active_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        api_keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIKeySummary"
+        supervisor_id:
+          type: ["string", "null"]
+          format: uuid
+        assistant_coach_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
     ActorListPage:
       type: object
       additionalProperties: false
@@ -2364,7 +2428,7 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Actor"
+            $ref: "#/components/schemas/AdminActor"
         next_cursor:
           type: ["string", "null"]
     CoachCard:

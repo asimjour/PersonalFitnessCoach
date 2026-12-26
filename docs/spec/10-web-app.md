@@ -74,6 +74,8 @@ web/
   - `admin` → a page that says which CLI commands to use (or the admin view, if W7 is built).
 - **W-A4** Routes a role cannot use redirect to that role's home. This is navigation only; the server still enforces every permission.
 - **W-A5** `/invite/:token` works signed out: it asks the user to sign in, then shows the invitation (`GET /v1/invitations/{token}`) and an Accept button. Expired (410) and used (409) invitations show a clear message.
+- **W-A6** Sign-out clears the session token, TanStack Query cache, and this app's `localStorage` keys (`spotter:last-seen:*` and `spotter:workout-draft:*`), leaving unrelated keys untouched.
+- **W-P1** Web routes are code-split per route with `React.lazy` so the main entry bundle stays under 500 kB minified.
 
 ## 10.6 Member view (phone)
 Bottom tabs: **Today**, **History**, **Videos**, **Chat**, **Me**.
@@ -121,6 +123,15 @@ Sidebar: **Today** (briefing), **Clients**, **Videos**, **Drafts** (human coache
 
 - **W-C1** Buttons for actions the coach's relation cannot do are not shown (for example Decide drafts for an AI coach's supervisor). This mirrors R-X3 for convenience only; the server decides.
 - **W-C2** When the coach is looking at an AI coach's client as supervisor, the client header says "Coached by Max (AI coach), you supervise".
+
+## 10.7a Admin view (W7)
+- **W-AD1** `/admin` is available to the `admin` role and uses only the existing admin endpoints (`05-api.md`):
+  - Lists actors with role and kind filters (`GET /v1/admin/actors`).
+  - Promotes/changes human roles (`client`, `coach`, `admin`) via `POST /v1/admin/actors/{id}/role`.
+  - Creates AI coach (`role: "coach"`) or assistant (`role: "none"`) agents via `POST /v1/admin/agents`, displaying the full API key **once** with a Copy button and warning; reloading shows only key prefixes (`api_keys`, R-A4).
+  - Issues additional keys (`POST /v1/admin/agents/{id}/keys`) and revokes keys (`DELETE /v1/admin/keys/{key_id}`).
+  - Assigns an AI coach's human supervisor (`PUT /v1/admin/coaches/{id}/supervisor`).
+  - Links and unlinks assistant agents to human coaches (`POST /v1/admin/assistants`, `DELETE /v1/admin/assistants/{assistant_id}/{coach_id}`).
 
 ## 10.8 Live updates (polling the event feed)
 - **W-E1** One poller per signed-in tab calls `GET /v1/events?after=<cursor>` every 10 seconds while the tab is visible, and every 60 seconds while hidden. It starts from `GET /v1/events/cursor` (the current head, added in W0) so it never replays history.

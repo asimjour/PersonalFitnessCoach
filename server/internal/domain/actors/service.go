@@ -103,10 +103,28 @@ type CreateAgentInput struct {
 	Specialties []string
 }
 
-// ActorListPage is a cursor-paginated list of actors.
+// APIKeySummary is the non-secret admin metadata for an agent API key (R-A4: prefix only, never key or hash).
+type APIKeySummary struct {
+	ID         string     `json:"id"`
+	Prefix     string     `json:"prefix"`
+	Label      string     `json:"label"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+}
+
+// AdminActorView extends ActorView with admin-only metadata for GET /v1/admin/actors.
+type AdminActorView struct {
+	ActorView
+	APIKeys           []APIKeySummary `json:"api_keys"`
+	SupervisorID      *string         `json:"supervisor_id"`
+	AssistantCoachIDs []string        `json:"assistant_coach_ids"`
+}
+
+// ActorListPage is a cursor-paginated list of actors for admins.
 type ActorListPage struct {
-	Items      []ActorView `json:"items"`
-	NextCursor *string     `json:"next_cursor"`
+	Items      []AdminActorView `json:"items"`
+	NextCursor *string          `json:"next_cursor"`
 }
 
 // ToActorView converts a db.Actor row to its API view.
@@ -696,7 +714,8 @@ func (s *Service) ListActors(ctx context.Context, caller db.Actor, roleFilter, k
 		params.CursorID = id
 	}
 
-	rows, err := db.New(s.pool).ListActors(ctx, params)
+	q := db.New(s.pool)
+	rows, err := q.ListActors(ctx, params)
 	if err != nil {
 		return ActorListPage{}, fmt.Errorf("list actors: %w", err)
 	}
@@ -715,9 +734,70 @@ func (s *Service) ListActors(ctx context.Context, caller db.Actor, roleFilter, k
 		nextCursor = &enc
 	}
 
-	items := make([]ActorView, 0, len(rows))
+	actorIDs := make([]pgtype.UUID, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, ToActorView(r))
+		actorIDs = append(actorIDs, r.ID)
+	}
+
+	keysByActor := make(map[string][]APIKeySummary, len(rows))
+	supByCoach := make(map[string]*string, len(rows))
+	coachesByAssistant := make(map[string][]string, len(rows))
+
+	if len(actorIDs) > 0 {
+		keys, err := q.ListAPIKeysByActorIDs(ctx, actorIDs)
+		if err != nil {
+			return ActorListPage{}, fmt.Errorf("list api keys for actors: %w", err)
+		}
+		for _, k := range keys {
+			aid := db.UUIDString(k.ActorID)
+			keysByActor[aid] = append(keysByActor[aid], APIKeySummary{
+				ID:         db.UUIDString(k.ID),
+				Prefix:     k.Prefix,
+				Label:      k.Label,
+				CreatedAt:  k.CreatedAt.Time.UTC(),
+				LastUsedAt: db.TimePtr(k.LastUsedAt),
+				RevokedAt:  db.TimePtr(k.RevokedAt),
+			})
+		}
+
+		profiles, err := q.ListCoachProfilesByActorIDs(ctx, actorIDs)
+		if err != nil {
+			return ActorListPage{}, fmt.Errorf("list coach profiles for actors: %w", err)
+		}
+		for _, cp := range profiles {
+			if cp.SupervisorID.Valid {
+				sup := db.UUIDString(cp.SupervisorID)
+				supByCoach[db.UUIDString(cp.ActorID)] = &sup
+			}
+		}
+
+		links, err := q.ListAssistantLinksByAssistantIDs(ctx, actorIDs)
+		if err != nil {
+			return ActorListPage{}, fmt.Errorf("list assistant links for actors: %w", err)
+		}
+		for _, l := range links {
+			aid := db.UUIDString(l.AssistantID)
+			coachesByAssistant[aid] = append(coachesByAssistant[aid], db.UUIDString(l.CoachID))
+		}
+	}
+
+	items := make([]AdminActorView, 0, len(rows))
+	for _, r := range rows {
+		id := db.UUIDString(r.ID)
+		apiKeys := keysByActor[id]
+		if apiKeys == nil {
+			apiKeys = []APIKeySummary{}
+		}
+		assistantCoaches := coachesByAssistant[id]
+		if assistantCoaches == nil {
+			assistantCoaches = []string{}
+		}
+		items = append(items, AdminActorView{
+			ActorView:         ToActorView(r),
+			APIKeys:           apiKeys,
+			SupervisorID:      supByCoach[id],
+			AssistantCoachIDs: assistantCoaches,
+		})
 	}
 	return ActorListPage{Items: items, NextCursor: nextCursor}, nil
 }

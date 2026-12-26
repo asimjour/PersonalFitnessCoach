@@ -145,8 +145,16 @@ Build in this order, after the server milestones each one depends on (table belo
 
 ---
 
-## W7 (optional). Admin page
-Only if the owner asks for it. An `/admin` view for the `admin` role, built only on the existing admin endpoints: list actors with role and kind, promote a human to coach or admin, create an agent (shows the API key once, with a Copy button and a warning), issue and revoke keys, set an AI coach's supervisor, link and unlink assistants.
+## W7. Admin page and cleanups
+- **Admin page (`/admin`, W-AD1):** Built only on the existing admin endpoints: list actors with role and kind filters, promote a human to coach or admin (or back to client), create an agent (shows the API key once with a Copy button and warning; reload shows only the prefix), issue and revoke keys, set an AI coach's supervisor, link and unlink assistants.
+- **Server / spec cleanups:**
+  - Extend `GET /v1/admin/actors` items with `api_keys` (prefix/metadata only, R-A4), `supervisor_id`, and `assistant_coach_ids` so `/admin` can display key prefixes after reload, revoke keys, show current supervisors, and unlink assistants without adding new endpoints.
+  - Sync `05-api.md` `ClientSummary` definitions (`low_queue`, `inactive`, `visible_count`, `hidden_count`, `last_check_in`) with the server implementation (`D-W1-1`).
+- **Web cleanups:**
+  - Split routes with `React.lazy` so the main JS bundle stays under 500 kB minified (W-P1).
+  - Clear `spotter:last-seen:*` and `spotter:workout-draft:*` keys from `localStorage` on sign-out (W-A6).
 
 **Done when**
-- **J-9** The admin promotes a newly signed-in user to coach from the page; that user's next page load shows the coach view. Creating an agent shows its key once; reloading shows only the prefix.
+- **J-9** The admin promotes a newly signed-in user to coach from `/admin`; that user's next page load shows the coach view. Creating an agent shows its key once with a Copy button and warning; reloading shows only the prefix. Admin can issue/revoke keys, set an AI coach's supervisor, and link/unlink an assistant.
+- Component tests for `AdminPage` and unit tests for sign-out `localStorage` cleanup pass in `make web-check`.
+- Production build (`npm run build`) main entry chunk is under 500 kB minified.

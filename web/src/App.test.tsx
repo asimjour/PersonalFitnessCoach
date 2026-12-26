@@ -116,18 +116,37 @@ describe("App routing and shells (W-A2, W-A3, W-A4)", () => {
     expect(screen.getByRole("link", { name: "Invitations" })).toBeInTheDocument();
   });
 
-  it("renders admin CLI instructions for an admin", async () => {
+  it("renders admin view for an admin and clears app localStorage on sign out (W-A6, W-AD1)", async () => {
+    const user = userEvent.setup();
     setDevToken("dev:admin-amir:admin@example.com:Amir");
+    window.localStorage.setItem("spotter:last-seen:chat:l1", "2026-05-01T00:00:00Z");
+    window.localStorage.setItem("spotter:workout-draft:s1", "{}");
+    window.localStorage.setItem("unrelated:key", "keep");
     server.use(
       http.get("http://localhost:3000/v1/me", () => HttpResponse.json(makeMe("admin", "Amir"))),
       http.get("http://localhost:3000/v1/events/cursor", () =>
         HttpResponse.json({ cursor: "" } satisfies components["schemas"]["EventCursorResponse"]),
       ),
+      http.get("http://localhost:3000/v1/admin/actors", () =>
+        HttpResponse.json({
+          items: [],
+          next_cursor: null,
+        } satisfies components["schemas"]["ActorListPage"]),
+      ),
     );
 
     renderAt("/admin");
-    expect(await screen.findByRole("heading", { name: "Admin CLI" })).toBeInTheDocument();
-    expect(screen.getByText(/spotter admin set-role/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Admin" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Create AI agent" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(
+      await screen.findByRole("heading", { name: "Sign in to Spotter 24/7" }),
+    ).toBeInTheDocument();
+    expect(window.localStorage.getItem("spotter:last-seen:chat:l1")).toBeNull();
+    expect(window.localStorage.getItem("spotter:workout-draft:s1")).toBeNull();
+    expect(window.localStorage.getItem("unrelated:key")).toBe("keep");
+    window.localStorage.removeItem("unrelated:key");
   });
 
   it("shows error view when /v1/me returns 500 and lets user retry", async () => {

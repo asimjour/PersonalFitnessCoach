@@ -1079,8 +1079,42 @@ export interface components {
             actor: components["schemas"]["Actor"];
             api_key: components["schemas"]["CreatedAPIKey"];
         };
+        APIKeySummary: {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            label: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+        };
+        AdminActor: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "human" | "agent";
+            /** @enum {string} */
+            role: "client" | "coach" | "admin" | "none";
+            display_name: string;
+            email: string;
+            photo_url: string;
+            /** @enum {string} */
+            unit_pref: "kg" | "lb";
+            timezone: string;
+            /** Format: date-time */
+            last_active_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            api_keys: components["schemas"]["APIKeySummary"][];
+            /** Format: uuid */
+            supervisor_id: string | null;
+            assistant_coach_ids: string[];
+        };
         ActorListPage: {
-            items: components["schemas"]["Actor"][];
+            items: components["schemas"]["AdminActor"][];
             next_cursor: string | null;
         };
         CoachCard: {
