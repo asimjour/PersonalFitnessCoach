@@ -432,6 +432,30 @@ func TestVideosService_ThreadsCommentsDraftsAndRetention_R_V3_R_V5_R_V6_R_V7(t *
 	if allForSara.Items[1].ID != threadID || allForSara.Items[1].Status != "answered" {
 		t.Fatalf("second thread should be answered threadID, got %+v", allForSara.Items[1])
 	}
+	// Cursor pagination on ListAllThreads (limit=1) + admin visibility.
+	p1, err := f.svc.ListAllThreads(ctx, f.coach, "", "", 1)
+	if err != nil || len(p1.Items) != 1 || p1.NextCursor == nil {
+		t.Fatalf("ListAllThreads page1 = %+v, %v", p1, err)
+	}
+	p2, err := f.svc.ListAllThreads(ctx, f.coach, "", *p1.NextCursor, 1)
+	if err != nil || len(p2.Items) != 1 || p2.Items[0].ID != threadID {
+		t.Fatalf("ListAllThreads page2 = %+v, %v", p2, err)
+	}
+	adminAll, err := f.svc.ListAllThreads(ctx, f.admin, "", "", 50)
+	if err != nil || len(adminAll.Items) != 2 {
+		t.Fatalf("ListAllThreads(admin) = %+v, %v", adminAll, err)
+	}
+	// Per-link ListThreads + status filter + cursor pagination.
+	linkList, err := f.svc.ListThreads(ctx, f.client, linkID, "answered", "", 10)
+	if err != nil || len(linkList.Items) != 1 || linkList.Items[0].ID != threadID {
+		t.Fatalf("ListThreads(answered) = %+v, %v", linkList, err)
+	}
+	if _, err := f.svc.ListThreads(ctx, f.client, linkID, "bogus", "", 10); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("ListThreads invalid status = %v, want ErrValidation", err)
+	}
+	if _, err := f.svc.ListThreads(ctx, f.otherCoach, linkID, "", "", 10); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("ListThreads unrelated coach = %v, want ErrNotFound", err)
+	}
 	// Filter by status=open.
 	openOnly, err := f.svc.ListAllThreads(ctx, f.coach, "open", "", 50)
 	if err != nil || len(openOnly.Items) != 1 || openOnly.Items[0].ID != aiThread.ID {

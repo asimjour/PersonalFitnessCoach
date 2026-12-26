@@ -59,9 +59,10 @@ jobs:
             --allow-unauthenticated \
             --quiet
 
-      - name: Set PUBLIC_URL and smoke test /health
+      - name: Set PUBLIC_URL, optional SPOTTER_ADMIN_EMAILS, and smoke test /health
         env:
           WEB_PUBLIC_URL: ${{ vars.WEB_PUBLIC_URL }}
+          SPOTTER_ADMIN_EMAILS: ${{ vars.SPOTTER_ADMIN_EMAILS }}
         run: |
           SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" \
             --project="${GCP_PROJECT_ID}" \
@@ -69,10 +70,14 @@ jobs:
             --format="value(status.url)" \
             --quiet)
           EFFECTIVE_PUBLIC_URL="${WEB_PUBLIC_URL:-${SERVICE_URL}}"
+          ENV_UPDATE="^|^PUBLIC_URL=${EFFECTIVE_PUBLIC_URL}"
+          if [[ -n "${SPOTTER_ADMIN_EMAILS}" ]]; then
+            ENV_UPDATE="${ENV_UPDATE}|SPOTTER_ADMIN_EMAILS=${SPOTTER_ADMIN_EMAILS}"
+          fi
           gcloud run services update "${SERVICE_NAME}" \
             --project="${GCP_PROJECT_ID}" \
             --region="${GCP_REGION}" \
-            --update-env-vars="PUBLIC_URL=${EFFECTIVE_PUBLIC_URL}" \
+            --update-env-vars="${ENV_UPDATE}" \
             --quiet
           echo "Smoke testing ${SERVICE_URL}/health"
           curl -fsSL "${SERVICE_URL}/health"

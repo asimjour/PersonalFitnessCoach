@@ -19,10 +19,13 @@ import { NewVideoPage } from "./member/NewVideoPage";
 import { WorkoutLoggerPage } from "./member/WorkoutLoggerPage";
 import { CoachClientDetailPage } from "./coach/CoachClientDetailPage";
 import { CoachClientsPage } from "./coach/CoachClientsPage";
+import { CoachDraftsPage } from "./coach/CoachDraftsPage";
+import { CoachEscalationsPage } from "./coach/CoachEscalationsPage";
 import { CoachExercisesPage } from "./coach/CoachExercisesPage";
 import { CoachInvitationsPage } from "./coach/CoachInvitationsPage";
 import { CoachProfilePage } from "./coach/CoachProfilePage";
-import { CoachPlaceholderScreen, CoachShell } from "./coach/CoachShell";
+import { CoachShell } from "./coach/CoachShell";
+import { CoachTodayPage } from "./coach/CoachTodayPage";
 import { CoachVideoReviewPage } from "./coach/CoachVideoReviewPage";
 import { CoachVideosPage } from "./coach/CoachVideosPage";
 import { AdminPage } from "./admin/AdminPage";
@@ -90,37 +93,13 @@ export function AppRoutes() {
           </RequireRole>
         }
       >
-        <Route
-          index
-          element={
-            <CoachPlaceholderScreen
-              title="Today"
-              description="Your daily coaching briefing will appear here."
-            />
-          }
-        />
+        <Route index element={<CoachTodayPage />} />
         <Route path="clients" element={<CoachClientsPage />} />
         <Route path="clients/:linkId" element={<CoachClientDetailPage />} />
         <Route path="videos" element={<CoachVideosPage />} />
         <Route path="videos/:threadId" element={<CoachVideoReviewPage />} />
-        <Route
-          path="drafts"
-          element={
-            <CoachPlaceholderScreen
-              title="Drafts"
-              description="Pending AI assistant drafts awaiting your approval will appear here."
-            />
-          }
-        />
-        <Route
-          path="escalations"
-          element={
-            <CoachPlaceholderScreen
-              title="Escalations"
-              description="Open pain and supervision escalations will appear here."
-            />
-          }
-        />
+        <Route path="drafts" element={<CoachDraftsPage />} />
+        <Route path="escalations" element={<CoachEscalationsPage />} />
         <Route path="exercises" element={<CoachExercisesPage />} />
         <Route path="profile" element={<CoachProfilePage />} />
         <Route path="invitations" element={<CoachInvitationsPage />} />

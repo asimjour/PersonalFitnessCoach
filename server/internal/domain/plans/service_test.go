@@ -12,17 +12,21 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/logging"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/plans"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/testkit"
 )
 
-func seedPlanEnv(t *testing.T) (*db.Queries, *clock.Fake, *plans.Service, *logging.Service, db.Actor, db.Actor, db.Actor, db.CoachClient, db.CoachClient, db.Exercise, db.Exercise) {
+func seedPlanEnv(t *testing.T) (*db.Queries, *clock.Fake, *plans.Service, *logging.Service, *drafts.Service, db.Actor, db.Actor, db.Actor, db.CoachClient, db.CoachClient, db.Exercise, db.Exercise) {
 	t.Helper()
 	pool := testkit.NewDB(t)
 	clk := clock.NewFake(time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC))
 	planSvc := plans.NewService(pool, clk, nil)
 	logSvc := logging.NewService(pool, clk, nil)
+	draftsSvc := drafts.NewService(pool, clk, nil)
+	draftsSvc.RegisterPublisher(db.DraftKindSessionCreate, planSvc.PublishCreateSessionDraftTx)
+	draftsSvc.RegisterPublisher(db.DraftKindSessionUpdate, planSvc.PublishUpdateSessionDraftTx)
 	q := db.New(pool)
 	ctx := context.Background()
 
@@ -73,13 +77,13 @@ func seedPlanEnv(t *testing.T) (*db.Queries, *clock.Fake, *plans.Service, *loggi
 	if err != nil || len(exs) < 2 {
 		t.Fatalf("list seeded exercises: %v (%d)", err, len(exs))
 	}
-	return q, clk, planSvc, logSvc, coach, client1, asst, link1, link2, exs[0], exs[1]
+	return q, clk, planSvc, logSvc, draftsSvc, coach, client1, asst, link1, link2, exs[0], exs[1]
 }
 
 func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 	t.Parallel()
 
-	_, clk, planSvc, logSvc, coach, client, asst, link1, link2, ex1, ex2 := seedPlanEnv(t)
+	_, clk, planSvc, logSvc, draftsSvc, coach, client, asst, link1, link2, ex1, ex2 := seedPlanEnv(t)
 	ctx := context.Background()
 	link1ID := db.UUIDString(link1.ID)
 	link2ID := db.UUIDString(link2.ID)
@@ -245,6 +249,59 @@ func TestPlansService_CRUDValidationCopyAndErrors(t *testing.T) {
 	}
 	if err := planSvc.DeleteSession(ctx, coach, "bad"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("DeleteSession bad uuid = %v, want ErrNotFound", err)
+	}
+
+	// Happy-path GetMySessions, ReorderSessions, DeleteSession (queued), and session draft approvals.
+	mySess, err := planSvc.GetMySessions(ctx, client)
+	if err != nil || len(mySess.Sessions) == 0 {
+		t.Fatalf("GetMySessions = %+v err=%v", mySess, err)
+	}
+	listBefore, err := planSvc.ListLinkSessions(ctx, coach, link1ID, "")
+	if err != nil || len(listBefore.Items) < 2 {
+		t.Fatalf("ListLinkSessions = %d err=%v", len(listBefore.Items), err)
+	}
+	queuedIDs := make([]string, 0, len(listBefore.Items))
+	for _, s := range listBefore.Items {
+		if s.Status == "queued" {
+			queuedIDs = append(queuedIDs, s.ID)
+		}
+	}
+	// Reverse queued IDs to test ReorderSessions happy path.
+	for i, j := 0, len(queuedIDs)-1; i < j; i, j = i+1, j-1 {
+		queuedIDs[i], queuedIDs[j] = queuedIDs[j], queuedIDs[i]
+	}
+	if reordered, err := planSvc.ReorderSessions(ctx, coach, link1ID, queuedIDs); err != nil || len(reordered.Items) == 0 {
+		t.Fatalf("ReorderSessions = %d err=%v", len(reordered.Items), err)
+	}
+	// Delete a queued session.
+	if err := planSvc.DeleteSession(ctx, coach, queuedIDs[len(queuedIDs)-1]); err != nil {
+		t.Fatalf("DeleteSession queued: %v", err)
+	}
+
+	// Approve session_create and session_update assistant drafts via drafts.Service.
+	_, createDraft, err := planSvc.CreateSession(ctx, asst, link1ID, plans.CreateSessionInput{
+		Title: "Drafted Session",
+		Exercises: []plans.ExerciseInput{{
+			ExerciseID: ex2ID, TargetSets: 3, TargetReps: "10",
+		}},
+		DraftRationale: "progression",
+	})
+	if err != nil || createDraft == nil {
+		t.Fatalf("assistant CreateSession draft = %+v err=%v", createDraft, err)
+	}
+	if _, err := draftsSvc.Approve(ctx, coach, createDraft.ID, nil); err != nil {
+		t.Fatalf("Approve session_create draft: %v", err)
+	}
+	editedTitle := "Edited Update Draft"
+	_, updateDraft, err := planSvc.UpdateSession(ctx, asst, queuedIDs[0], plans.UpdateSessionInput{
+		Title:          &editedTitle,
+		DraftRationale: "tweak",
+	})
+	if err != nil || updateDraft == nil {
+		t.Fatalf("assistant UpdateSession draft = %+v err=%v", updateDraft, err)
+	}
+	if _, err := draftsSvc.Approve(ctx, coach, updateDraft.ID, nil); err != nil {
+		t.Fatalf("Approve session_update draft: %v", err)
 	}
 }
 
