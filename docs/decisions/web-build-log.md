@@ -76,4 +76,14 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Deterministic, zero sleeps (WT-2), exercises the real Go stub agent binary over HTTP against the live E2E server.
 - **Files touched:** `web/e2e/run-e2e.sh`, `web/e2e/j5-j8-coach-desk.spec.ts`.
 
+---
+
+## W6 — Polish, accessibility, manifest, and F-4 (in-repo)
+
+### D-W6-1: Forwarding optional `SPOTTER_ADMIN_EMAILS` in `deploy-dev.yml` and keeping live Firebase/GCP setup for the owner
+- **Question:** How should F-4 (`SPOTTER_ADMIN_EMAILS` on Cloud Run dev) be addressed without modifying live Google Cloud or Firebase resources?
+- **Decision:** Update `.github/workflows/deploy-dev.yml` to pass optional `vars.SPOTTER_ADMIN_EMAILS` into Cloud Run via `--update-env-vars="^|^PUBLIC_URL=...[|SPOTTER_ADMIN_EMAILS=...]"` (using `|` as the gcloud delimiter so comma-separated admin email addresses with `@` are preserved verbatim). Keep `.github/workflows/deploy-web.yml` gated on `vars.GCP_PROJECT_NUMBER != '' && vars.FIREBASE_WEB_API_KEY != ''` so PR checks skip cleanly until the owner registers the Firebase web app and sets the repository variables.
+- **Why:** Completes every in-repo piece of F-4 and W6 safely without touching live cloud resources; remaining Firebase/dev-smoke steps are documented under "Waiting on the owner" in PR #7.
+- **Files touched:** `.github/workflows/deploy-dev.yml`, `web/public/manifest.webmanifest`, `web/public/icon.svg`, `web/public/icon-192.png`, `web/public/icon-512.png`, `web/index.html`, `web/README.md`, `web/e2e/w6-polish-and-a11y.spec.ts`.
+
 
