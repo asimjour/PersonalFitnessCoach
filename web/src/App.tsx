@@ -7,10 +7,11 @@ import { CheckInPage } from "./member/CheckInPage";
 import { ChooseCoachPage } from "./member/ChooseCoachPage";
 import { InvitePage } from "./member/InvitePage";
 import { MePage } from "./member/MePage";
+import { MemberChatPage } from "./member/MemberChatPage";
 import { MemberHistoryPage } from "./member/MemberHistoryPage";
 import { MemberProgressPage } from "./member/MemberProgressPage";
 import { MemberSessionPage } from "./member/MemberSessionPage";
-import { MemberPlaceholderScreen, MemberShell } from "./member/MemberShell";
+import { MemberShell } from "./member/MemberShell";
 import { MemberTodayPage } from "./member/MemberTodayPage";
 import { MemberVideosPage } from "./member/MemberVideosPage";
 import { MemberVideoThreadPage } from "./member/MemberVideoThreadPage";
@@ -77,15 +78,7 @@ export function AppRoutes() {
         <Route path="videos" element={<MemberVideosPage />} />
         <Route path="videos/new" element={<NewVideoPage />} />
         <Route path="videos/:threadId" element={<MemberVideoThreadPage />} />
-        <Route
-          path="chat"
-          element={
-            <MemberPlaceholderScreen
-              title="Chat"
-              description="Messages with your coach and meeting requests will appear here."
-            />
-          }
-        />
+        <Route path="chat" element={<MemberChatPage />} />
         <Route path="me" element={<MePage />} />
       </Route>
 

@@ -56,4 +56,14 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Matches GCS's HTTP range behavior in local/E2E testing and satisfies W-V4 ("Comments still work against the clip's duration").
 - **Files touched:** `server/internal/storage/local.go`, `web/src/components/VideoPlayer.tsx`.
 
+---
+
+## W4 — Chat and meetings
+
+### D-W4-1: Chat "New" dot baseline and coach-timezone meeting scheduling without an external date library
+- **Question:** How should the "New" dot in chat (W-E3) behave on initial view vs live updates, and how should date+time inputs in the coach's IANA timezone convert to UTC ISO-8601 without adding a date library?
+- **Decision:** Store per-link `chat:<link_id>` last-seen timestamps in `localStorage` (W-E3 display state only). On opening Chat, set the baseline from `localStorage` (or the newest already-present message if never seen); incoming messages from another actor newer than that baseline show a `"New"` dot until the viewer sends a message or leaves the view. For meeting scheduling, convert `YYYY-MM-DD` + `HH:MM` in the coach's IANA timezone using a two-pass `Intl.DateTimeFormat` fixed-point offset conversion (`zonedDateTimeToISO`) and default the date input to tomorrow relative to `GET /v1/time` so controllable-clock tests stay deterministic.
+- **Why:** Follows W-E3 (no server read receipts), §10.3 (no external date library), and W-1/WT-2 (server clock).
+- **Files touched:** `web/src/components/ChatThread.tsx`, `web/src/coach/CoachMeetingsTab.tsx`, `web/src/lib/format.ts`.
+
 
