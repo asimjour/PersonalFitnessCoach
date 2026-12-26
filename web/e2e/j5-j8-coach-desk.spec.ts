@@ -323,6 +323,7 @@ test("J-7 AI coach with supervisor: member picks AI coach Max, sees Max (AI coac
     await triggerPoll(memberPage);
     await expect(memberPage.getByText("Stub Plan — Day 1")).toBeVisible();
     await memberPage.getByRole("link", { name: /Stub Plan — Day 1/ }).click();
+    await expect(memberPage).toHaveURL(/\/app\/sessions\/[0-9a-f-]+$/);
     await expect(memberPage.getByText(`${maxName} (AI coach)`)).toBeVisible();
     await expectAccessible(memberPage, "J-7 member AI coach session provenance");
 
