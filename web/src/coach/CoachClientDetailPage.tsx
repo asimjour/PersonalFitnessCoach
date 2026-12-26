@@ -7,6 +7,7 @@ import { ErrorView } from "../components/ErrorView";
 import { HistoryList } from "../components/HistoryList";
 import { ProfileEditor } from "../components/ProfileEditor";
 import { ProgressView } from "../components/ProgressView";
+import { CoachClientVideosTab } from "./CoachClientVideosTab";
 import { CoachQueueTab } from "./CoachQueueTab";
 import ui from "../styles/ui.module.css";
 
@@ -107,12 +108,7 @@ export function CoachClientDetailPage() {
           timezone={timezone}
         />
       )}
-      {tab === "videos" && (
-        <Empty
-          title="Videos"
-          description="Client form-check video threads will appear here in W3."
-        />
-      )}
+      {tab === "videos" && <CoachClientVideosTab linkId={link.id} timezone={timezone} />}
       {tab === "chat" && (
         <Empty title="Chat" description="Conversation messages will appear here in W4." />
       )}

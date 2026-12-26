@@ -237,6 +237,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/videos", h.createVideoUpload)
 		r.Post("/videos/{id}/complete", h.completeVideoUpload)
 		r.Get("/videos/{id}/download", h.getVideoDownload)
+		r.Get("/video-threads", h.listAllVideoThreads)
 		r.Post("/links/{link_id}/video-threads", h.createVideoThread)
 		r.Get("/links/{link_id}/video-threads", h.listVideoThreads)
 		r.Get("/video-threads/{id}", h.getVideoThread)

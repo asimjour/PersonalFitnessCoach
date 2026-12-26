@@ -12,6 +12,9 @@ import { MemberProgressPage } from "./member/MemberProgressPage";
 import { MemberSessionPage } from "./member/MemberSessionPage";
 import { MemberPlaceholderScreen, MemberShell } from "./member/MemberShell";
 import { MemberTodayPage } from "./member/MemberTodayPage";
+import { MemberVideosPage } from "./member/MemberVideosPage";
+import { MemberVideoThreadPage } from "./member/MemberVideoThreadPage";
+import { NewVideoPage } from "./member/NewVideoPage";
 import { WorkoutLoggerPage } from "./member/WorkoutLoggerPage";
 import { CoachClientDetailPage } from "./coach/CoachClientDetailPage";
 import { CoachClientsPage } from "./coach/CoachClientsPage";
@@ -19,6 +22,8 @@ import { CoachExercisesPage } from "./coach/CoachExercisesPage";
 import { CoachInvitationsPage } from "./coach/CoachInvitationsPage";
 import { CoachProfilePage } from "./coach/CoachProfilePage";
 import { CoachPlaceholderScreen, CoachShell } from "./coach/CoachShell";
+import { CoachVideoReviewPage } from "./coach/CoachVideoReviewPage";
+import { CoachVideosPage } from "./coach/CoachVideosPage";
 import { AdminPage } from "./admin/AdminPage";
 
 function RootRedirect() {
@@ -69,15 +74,9 @@ export function AppRoutes() {
         <Route path="check-in/:logId" element={<CheckInPage />} />
         <Route path="history" element={<MemberHistoryPage />} />
         <Route path="progress" element={<MemberProgressPage />} />
-        <Route
-          path="videos"
-          element={
-            <MemberPlaceholderScreen
-              title="Videos"
-              description="Upload form-check clips and review your coach's feedback here."
-            />
-          }
-        />
+        <Route path="videos" element={<MemberVideosPage />} />
+        <Route path="videos/new" element={<NewVideoPage />} />
+        <Route path="videos/:threadId" element={<MemberVideoThreadPage />} />
         <Route
           path="chat"
           element={
@@ -109,15 +108,8 @@ export function AppRoutes() {
         />
         <Route path="clients" element={<CoachClientsPage />} />
         <Route path="clients/:linkId" element={<CoachClientDetailPage />} />
-        <Route
-          path="videos"
-          element={
-            <CoachPlaceholderScreen
-              title="Videos"
-              description="Client form-check threads waiting for review will appear here."
-            />
-          }
-        />
+        <Route path="videos" element={<CoachVideosPage />} />
+        <Route path="videos/:threadId" element={<CoachVideoReviewPage />} />
         <Route
           path="drafts"
           element={

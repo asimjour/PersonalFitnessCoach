@@ -40,3 +40,20 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Matches §10.6 and W-E3 without inventing server-side read receipts.
 - **Files touched:** `web/src/api/events.ts`, `web/src/lib/storage.ts`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/MemberSessionPage.tsx`.
 
+---
+
+## W3 — Video feedback
+
+### D-W3-1: Cross-client `GET /v1/video-threads?status=` ordering and client names
+- **Question:** How should `GET /v1/video-threads?status=` order threads ("waiting first" per `10-web-app.md` §10.7) and should `VideoThread` stay unchanged in schema?
+- **Decision:** Keep `VideoThread` schema identical to `05-api.md` (`{id, link_id, question, status, videos, comments, created_at}`), order `ListVideoThreadsForCoachSide` / `ListVideoThreadsForAdmin` by status rank (`open` first, then `answered`, then `closed`) followed by `created_at DESC, id DESC` with a composite cursor `(rank, created_at, id)`, and display client names on `/coach/videos` via the cached `GET /v1/clients` query.
+- **Why:** Matches `05-api.md` cleanly with zero breaking schema additions while giving coaches deterministic waiting-first pagination across both direct and supervised links.
+- **Files touched:** `server/internal/db/queries/videos.sql`, `server/internal/db/videos.sql.go`, `server/internal/domain/videos/service.go`, `server/internal/httpapi/handlers_s5.go`, `server/internal/httpapi/server.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `web/src/coach/CoachVideosPage.tsx`.
+
+### D-W3-2: Local dev storage HTTP Range support (`http.ServeContent`) and duration scrubber for W-V4 fallback
+- **Question:** Local dev storage (`/dev-storage/`) previously streamed files with `io.Copy` without `Accept-Ranges` / `206 Partial Content` / `HEAD`, which stalls `<video>` seeking in WebKit/Chromium; additionally, Chromium does not decode HTTP `video/quicktime` (`.mov`) responses natively (triggering W-V4 fallback).
+- **Decision:** Updated `server/internal/storage/local.go` to serve `GET`/`HEAD` downloads with `http.ServeContent` (preserving the signed `Content-Type` header), and added an accessible `"Clip position"` range scrubber in `VideoPlayer.tsx` synced with `<video>` so timestamped comments and seek work against `clip.duration_ms` even when a browser enters W-V4 fallback.
+- **Why:** Matches GCS's HTTP range behavior in local/E2E testing and satisfies W-V4 ("Comments still work against the clip's duration").
+- **Files touched:** `server/internal/storage/local.go`, `web/src/components/VideoPlayer.tsx`.
+
+

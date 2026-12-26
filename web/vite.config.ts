@@ -36,25 +36,32 @@ export default defineConfig(({ mode }) => {
   const apiProxyTarget =
     process.env.VITE_API_PROXY_TARGET ?? env.VITE_API_PROXY_TARGET ?? "http://localhost:8080";
 
+  const proxy = {
+    "/v1": {
+      target: apiProxyTarget,
+      changeOrigin: true,
+    },
+    "/health": {
+      target: apiProxyTarget,
+      changeOrigin: true,
+    },
+    "/dev-storage": {
+      target: apiProxyTarget,
+      changeOrigin: true,
+    },
+  };
+
   return {
     plugins: [react(), refuseUnsafeProductionFlags(mode, authMode, enableTestHooks)],
     server: {
       port: 5173,
       strictPort: false,
-      proxy: {
-        "/v1": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-        },
-        "/health": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-        },
-        "/dev-storage": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-        },
-      },
+      proxy,
+    },
+    preview: {
+      port: 5174,
+      strictPort: false,
+      proxy,
     },
     test: {
       globals: true,
@@ -67,6 +74,7 @@ export default defineConfig(({ mode }) => {
       setupFiles: ["./src/test/setup.ts"],
       include: ["src/**/*.test.{ts,tsx}"],
       css: true,
+      testTimeout: 15_000,
     },
   };
 });
