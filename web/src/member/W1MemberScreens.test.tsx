@@ -191,7 +191,20 @@ describe("W1 Member screens: ChooseCoachPage, InvitePage, MePage", () => {
       ),
       http.post(`${BASE}/v1/invitations/tok-ok/accept`, () => {
         const linked = makeClientMe(true);
-        server.use(http.get(`${BASE}/v1/me`, () => HttpResponse.json(linked)));
+        server.use(
+          http.get(`${BASE}/v1/me`, () => HttpResponse.json(linked)),
+          http.get(`${BASE}/v1/me/sessions`, () =>
+            HttpResponse.json({
+              sessions: [],
+              next_reveal_at: null,
+            } satisfies components["schemas"]["MySessionsResponse"]),
+          ),
+          http.get(`${BASE}/v1/time`, () =>
+            HttpResponse.json({
+              now: "2026-05-01T12:00:00Z",
+            } satisfies components["schemas"]["TimeResponse"]),
+          ),
+        );
         return HttpResponse.json(linked.link!);
       }),
     );
@@ -224,6 +237,25 @@ describe("W1 Member screens: ChooseCoachPage, InvitePage, MePage", () => {
     server.use(
       http.get(`${BASE}/v1/me`, () => HttpResponse.json(makeClientMe(true))),
       http.get(`${BASE}/v1/events/cursor`, () => HttpResponse.json({ cursor: "" })),
+      http.get(`${BASE}/v1/links/44444444-4444-4444-8444-444444444444/profile`, () =>
+        HttpResponse.json({
+          version: 0,
+          goals: "",
+          injuries: "",
+          equipment: "",
+          schedule: "",
+          preferences: "",
+          summary: "",
+          provenance: {
+            author: null,
+            ai_involved: false,
+            approved_by: null,
+            edited_before_approval: false,
+            label: "Spotter",
+          },
+          created_at: "2026-05-01T00:00:00Z",
+        } satisfies components["schemas"]["ProfileVersion"]),
+      ),
       http.patch(`${BASE}/v1/me`, async ({ request }) => {
         capturedBody = (await request.json()) as UpdateMeRequest;
         const updated = makeClientMe(true);

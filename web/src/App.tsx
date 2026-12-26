@@ -3,16 +3,31 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, homePathForRole, useAuth } from "./auth/AuthProvider";
 import { RequireRole } from "./auth/RequireRole";
 import { SignInPage } from "./auth/SignInPage";
+import { CheckInPage } from "./member/CheckInPage";
 import { ChooseCoachPage } from "./member/ChooseCoachPage";
 import { InvitePage } from "./member/InvitePage";
 import { MePage } from "./member/MePage";
-import { MemberPlaceholderScreen, MemberShell } from "./member/MemberShell";
+import { MemberChatPage } from "./member/MemberChatPage";
+import { MemberHistoryPage } from "./member/MemberHistoryPage";
+import { MemberProgressPage } from "./member/MemberProgressPage";
+import { MemberSessionPage } from "./member/MemberSessionPage";
+import { MemberShell } from "./member/MemberShell";
 import { MemberTodayPage } from "./member/MemberTodayPage";
+import { MemberVideosPage } from "./member/MemberVideosPage";
+import { MemberVideoThreadPage } from "./member/MemberVideoThreadPage";
+import { NewVideoPage } from "./member/NewVideoPage";
+import { WorkoutLoggerPage } from "./member/WorkoutLoggerPage";
+import { CoachClientDetailPage } from "./coach/CoachClientDetailPage";
 import { CoachClientsPage } from "./coach/CoachClientsPage";
+import { CoachDraftsPage } from "./coach/CoachDraftsPage";
+import { CoachEscalationsPage } from "./coach/CoachEscalationsPage";
 import { CoachExercisesPage } from "./coach/CoachExercisesPage";
 import { CoachInvitationsPage } from "./coach/CoachInvitationsPage";
 import { CoachProfilePage } from "./coach/CoachProfilePage";
-import { CoachPlaceholderScreen, CoachShell } from "./coach/CoachShell";
+import { CoachShell } from "./coach/CoachShell";
+import { CoachTodayPage } from "./coach/CoachTodayPage";
+import { CoachVideoReviewPage } from "./coach/CoachVideoReviewPage";
+import { CoachVideosPage } from "./coach/CoachVideosPage";
 import { AdminPage } from "./admin/AdminPage";
 
 function RootRedirect() {
@@ -58,33 +73,15 @@ export function AppRoutes() {
       >
         <Route index element={<MemberTodayPage />} />
         <Route path="coaches" element={<ChooseCoachPage />} />
-        <Route
-          path="history"
-          element={
-            <MemberPlaceholderScreen
-              title="History"
-              description="Completed and skipped workouts will appear here."
-            />
-          }
-        />
-        <Route
-          path="videos"
-          element={
-            <MemberPlaceholderScreen
-              title="Videos"
-              description="Upload form-check clips and review your coach's feedback here."
-            />
-          }
-        />
-        <Route
-          path="chat"
-          element={
-            <MemberPlaceholderScreen
-              title="Chat"
-              description="Messages with your coach and meeting requests will appear here."
-            />
-          }
-        />
+        <Route path="sessions/:sessionId" element={<MemberSessionPage />} />
+        <Route path="sessions/:sessionId/log" element={<WorkoutLoggerPage />} />
+        <Route path="check-in/:logId" element={<CheckInPage />} />
+        <Route path="history" element={<MemberHistoryPage />} />
+        <Route path="progress" element={<MemberProgressPage />} />
+        <Route path="videos" element={<MemberVideosPage />} />
+        <Route path="videos/new" element={<NewVideoPage />} />
+        <Route path="videos/:threadId" element={<MemberVideoThreadPage />} />
+        <Route path="chat" element={<MemberChatPage />} />
         <Route path="me" element={<MePage />} />
       </Route>
 
@@ -96,43 +93,13 @@ export function AppRoutes() {
           </RequireRole>
         }
       >
-        <Route
-          index
-          element={
-            <CoachPlaceholderScreen
-              title="Today"
-              description="Your daily coaching briefing will appear here."
-            />
-          }
-        />
+        <Route index element={<CoachTodayPage />} />
         <Route path="clients" element={<CoachClientsPage />} />
-        <Route
-          path="videos"
-          element={
-            <CoachPlaceholderScreen
-              title="Videos"
-              description="Client form-check threads waiting for review will appear here."
-            />
-          }
-        />
-        <Route
-          path="drafts"
-          element={
-            <CoachPlaceholderScreen
-              title="Drafts"
-              description="Pending AI assistant drafts awaiting your approval will appear here."
-            />
-          }
-        />
-        <Route
-          path="escalations"
-          element={
-            <CoachPlaceholderScreen
-              title="Escalations"
-              description="Open pain and supervision escalations will appear here."
-            />
-          }
-        />
+        <Route path="clients/:linkId" element={<CoachClientDetailPage />} />
+        <Route path="videos" element={<CoachVideosPage />} />
+        <Route path="videos/:threadId" element={<CoachVideoReviewPage />} />
+        <Route path="drafts" element={<CoachDraftsPage />} />
+        <Route path="escalations" element={<CoachEscalationsPage />} />
         <Route path="exercises" element={<CoachExercisesPage />} />
         <Route path="profile" element={<CoachProfilePage />} />
         <Route path="invitations" element={<CoachInvitationsPage />} />

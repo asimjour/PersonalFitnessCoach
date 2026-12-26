@@ -154,7 +154,7 @@ func (l *Local) Handler() http.Handler {
 		switch r.Method {
 		case http.MethodPut:
 			wantOp = "put"
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead:
 			wantOp = "get"
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -203,7 +203,7 @@ func (l *Local) Handler() http.Handler {
 			}
 			w.WriteHeader(http.StatusOK)
 
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead:
 			f, err := os.Open(full)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
@@ -214,11 +214,16 @@ func (l *Local) Handler() http.Handler {
 				return
 			}
 			defer f.Close()
+			info, err := f.Stat()
+			if err != nil {
+				http.Error(w, "storage error", http.StatusInternalServerError)
+				return
+			}
 			if ct == "" {
 				ct = contentTypeForPath(clean)
 			}
 			w.Header().Set("Content-Type", ct)
-			_, _ = io.Copy(w, f)
+			http.ServeContent(w, r, path.Base(clean), info.ModTime(), f)
 		}
 	})
 }

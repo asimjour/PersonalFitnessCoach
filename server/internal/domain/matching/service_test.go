@@ -173,8 +173,35 @@ func TestMatchingService_PaginationAndEdgeCases(t *testing.T) {
 	}
 
 	// Accept c2's invitation while client1 is linked to c1 -> switches link cleanly.
+	invPreview, err := svc.GetInvitation(ctx, inv1.Token)
+	if err != nil || invPreview.Coach.ID != db.UUIDString(c2.ID) {
+		t.Fatalf("GetInvitation valid: %+v err=%v", invPreview, err)
+	}
 	switched, err := svc.AcceptInvitation(ctx, client1, inv1.Token)
 	if err != nil || switched.Coach.ID != db.UUIDString(c2.ID) || switched.Source != "invited" {
 		t.Fatalf("AcceptInvitation switch: %+v err=%v", switched, err)
+	}
+	// Used invitation reports Used=true on GetInvitation, and is idempotent for the same client.
+	usedPreview, err := svc.GetInvitation(ctx, inv1.Token)
+	if err != nil || !usedPreview.Used {
+		t.Fatalf("GetInvitation used = %+v err=%v", usedPreview, err)
+	}
+	if _, err := svc.AcceptInvitation(ctx, client1, inv1.Token); err != nil {
+		t.Fatalf("AcceptInvitation idempotent replay = %v", err)
+	}
+
+	// PatchCoachProfile updates bio, specialties, accepting_clients, max_clients.
+	newBio := "Updated strength bio"
+	accepting := true
+	maxClients := int32(25)
+	patched, err := svc.PatchCoachProfile(ctx, c2, matching.PatchCoachProfileInput{
+		Bio:              &newBio,
+		Specialties:      []string{"strength", "mobility"},
+		HasSpecialties:   true,
+		AcceptingClients: &accepting,
+		MaxClients:       &maxClients,
+	})
+	if err != nil || patched.Bio != newBio || patched.MaxClients != 25 {
+		t.Fatalf("PatchCoachProfile = %+v err=%v", patched, err)
 	}
 }

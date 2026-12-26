@@ -1774,6 +1774,39 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/video-threads:
+    get:
+      summary: List video threads across all coached/supervised links (waiting first)
+      operationId: listAllVideoThreads
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, answered, closed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated video threads ordered waiting/open first, then newest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThreadPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /v1/video-threads/{id}:
     get:
       summary: Get one video thread with videos and comments
