@@ -40,3 +40,50 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Matches §10.6 and W-E3 without inventing server-side read receipts.
 - **Files touched:** `web/src/api/events.ts`, `web/src/lib/storage.ts`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/MemberSessionPage.tsx`.
 
+---
+
+## W3 — Video feedback
+
+### D-W3-1: Cross-client `GET /v1/video-threads?status=` ordering and client names
+- **Question:** How should `GET /v1/video-threads?status=` order threads ("waiting first" per `10-web-app.md` §10.7) and should `VideoThread` stay unchanged in schema?
+- **Decision:** Keep `VideoThread` schema identical to `05-api.md` (`{id, link_id, question, status, videos, comments, created_at}`), order `ListVideoThreadsForCoachSide` / `ListVideoThreadsForAdmin` by status rank (`open` first, then `answered`, then `closed`) followed by `created_at DESC, id DESC` with a composite cursor `(rank, created_at, id)`, and display client names on `/coach/videos` via the cached `GET /v1/clients` query.
+- **Why:** Matches `05-api.md` cleanly with zero breaking schema additions while giving coaches deterministic waiting-first pagination across both direct and supervised links.
+- **Files touched:** `server/internal/db/queries/videos.sql`, `server/internal/db/videos.sql.go`, `server/internal/domain/videos/service.go`, `server/internal/httpapi/handlers_s5.go`, `server/internal/httpapi/server.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `web/src/coach/CoachVideosPage.tsx`.
+
+### D-W3-2: Local dev storage HTTP Range support (`http.ServeContent`) and duration scrubber for W-V4 fallback
+- **Question:** Local dev storage (`/dev-storage/`) previously streamed files with `io.Copy` without `Accept-Ranges` / `206 Partial Content` / `HEAD`, which stalls `<video>` seeking in WebKit/Chromium; additionally, Chromium does not decode HTTP `video/quicktime` (`.mov`) responses natively (triggering W-V4 fallback).
+- **Decision:** Updated `server/internal/storage/local.go` to serve `GET`/`HEAD` downloads with `http.ServeContent` (preserving the signed `Content-Type` header), and added an accessible `"Clip position"` range scrubber in `VideoPlayer.tsx` synced with `<video>` so timestamped comments and seek work against `clip.duration_ms` even when a browser enters W-V4 fallback.
+- **Why:** Matches GCS's HTTP range behavior in local/E2E testing and satisfies W-V4 ("Comments still work against the clip's duration").
+- **Files touched:** `server/internal/storage/local.go`, `web/src/components/VideoPlayer.tsx`.
+
+---
+
+## W4 — Chat and meetings
+
+### D-W4-1: Chat "New" dot baseline and coach-timezone meeting scheduling without an external date library
+- **Question:** How should the "New" dot in chat (W-E3) behave on initial view vs live updates, and how should date+time inputs in the coach's IANA timezone convert to UTC ISO-8601 without adding a date library?
+- **Decision:** Store per-link `chat:<link_id>` last-seen timestamps in `localStorage` (W-E3 display state only). On opening Chat, set the baseline from `localStorage` (or the newest already-present message if never seen); incoming messages from another actor newer than that baseline show a `"New"` dot until the viewer sends a message or leaves the view. For meeting scheduling, convert `YYYY-MM-DD` + `HH:MM` in the coach's IANA timezone using a two-pass `Intl.DateTimeFormat` fixed-point offset conversion (`zonedDateTimeToISO`) and default the date input to tomorrow relative to `GET /v1/time` so controllable-clock tests stay deterministic.
+- **Why:** Follows W-E3 (no server read receipts), §10.3 (no external date library), and W-1/WT-2 (server clock).
+- **Files touched:** `web/src/components/ChatThread.tsx`, `web/src/coach/CoachMeetingsTab.tsx`, `web/src/lib/format.ts`.
+
+---
+
+## W5 — Coach desk (briefing, drafts, escalations, supervision)
+
+### D-W5-1: Running the Go `stubagent --once` binary from Playwright journeys J-6 and J-7
+- **Question:** `11-web-milestones.md` W5 specifies running the stub agent with one poll-and-react step per test step in J-6 and J-7. How should Playwright invoke it cleanly without sleeps or a long-lived background agent?
+- **Decision:** Build `server/bin/stubagent` alongside `spotter-api` and `e2edb` in `web/e2e/run-e2e.sh`, and invoke `stubagent --api <E2E_API_URL> --key <agent_key> --once` synchronously via `execFileSync` at the exact points in J-6 (assistant) and J-7 (AI coach).
+- **Why:** Deterministic, zero sleeps (WT-2), exercises the real Go stub agent binary over HTTP against the live E2E server.
+- **Files touched:** `web/e2e/run-e2e.sh`, `web/e2e/j5-j8-coach-desk.spec.ts`.
+
+---
+
+## W6 — Polish, accessibility, manifest, and F-4 (in-repo)
+
+### D-W6-1: Forwarding optional `SPOTTER_ADMIN_EMAILS` in `deploy-dev.yml` and keeping live Firebase/GCP setup for the owner
+- **Question:** How should F-4 (`SPOTTER_ADMIN_EMAILS` on Cloud Run dev) be addressed without modifying live Google Cloud or Firebase resources?
+- **Decision:** Update `.github/workflows/deploy-dev.yml` to pass optional `vars.SPOTTER_ADMIN_EMAILS` into Cloud Run via `--update-env-vars="^|^PUBLIC_URL=...[|SPOTTER_ADMIN_EMAILS=...]"` (using `|` as the gcloud delimiter so comma-separated admin email addresses with `@` are preserved verbatim). Keep `.github/workflows/deploy-web.yml` gated on `vars.GCP_PROJECT_NUMBER != '' && vars.FIREBASE_WEB_API_KEY != ''` so PR checks skip cleanly until the owner registers the Firebase web app and sets the repository variables.
+- **Why:** Completes every in-repo piece of F-4 and W6 safely without touching live cloud resources; remaining Firebase/dev-smoke steps are documented under "Waiting on the owner" in PR #7.
+- **Files touched:** `.github/workflows/deploy-dev.yml`, `web/public/manifest.webmanifest`, `web/public/icon.svg`, `web/public/icon-192.png`, `web/public/icon-512.png`, `web/index.html`, `web/README.md`, `web/e2e/w6-polish-and-a11y.spec.ts`.
+
+

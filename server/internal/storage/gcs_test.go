@@ -56,11 +56,14 @@ func TestGCS_SignedUploadAndDownload_PreservesStoredContentType_R_V1(t *testing.
 			if err != nil {
 				t.Fatalf("SignedUploadURL: %v", err)
 			}
-			if up.Method != http.MethodPut {
-				t.Fatalf("upload method = %q, want PUT", up.Method)
+			if up.Method != http.MethodPost {
+				t.Fatalf("upload method = %q, want POST", up.Method)
 			}
 			if got := up.Headers["Content-Type"]; got != tc.contentType {
 				t.Fatalf("upload Content-Type header = %q, want %q", got, tc.contentType)
+			}
+			if got := up.Headers["x-goog-resumable"]; got != "start" {
+				t.Fatalf("upload x-goog-resumable header = %q, want start", got)
 			}
 			upParsed, err := url.Parse(up.URL)
 			if err != nil {
@@ -69,8 +72,12 @@ func TestGCS_SignedUploadAndDownload_PreservesStoredContentType_R_V1(t *testing.
 			if !strings.HasSuffix(upParsed.Path, "/"+tc.objectPath) {
 				t.Fatalf("upload URL path = %q, want suffix /%s", upParsed.Path, tc.objectPath)
 			}
-			if signedHeaders := upParsed.Query().Get("X-Goog-SignedHeaders"); !strings.Contains(signedHeaders, "content-type") {
+			signedHeaders := upParsed.Query().Get("X-Goog-SignedHeaders")
+			if !strings.Contains(signedHeaders, "content-type") {
 				t.Fatalf("upload X-Goog-SignedHeaders = %q, want content-type included", signedHeaders)
+			}
+			if !strings.Contains(signedHeaders, "x-goog-resumable") {
+				t.Fatalf("upload X-Goog-SignedHeaders = %q, want x-goog-resumable included", signedHeaders)
 			}
 
 			dl, err := store.SignedDownloadURL(ctx, tc.objectPath, tc.contentType, now)

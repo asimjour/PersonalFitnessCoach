@@ -463,6 +463,139 @@ func (q *Queries) ListVideoThreadsByLink(ctx context.Context, arg ListVideoThrea
 	return items, nil
 }
 
+const listVideoThreadsForAdmin = `-- name: ListVideoThreadsForAdmin :many
+SELECT vt.id, vt.coach_client_id, vt.question, vt.status, vt.created_at, vt.updated_at
+FROM video_threads vt
+WHERE ($2::thread_status IS NULL OR vt.status = $2::thread_status)
+  AND (
+    $3::int4 IS NULL
+    OR (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) > $3::int4
+    OR (
+      (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) = $3::int4
+      AND (vt.created_at, vt.id) < ($4::timestamptz, $5::uuid)
+    )
+  )
+ORDER BY (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) ASC, vt.created_at DESC, vt.id DESC
+LIMIT $1
+`
+
+type ListVideoThreadsForAdminParams struct {
+	Limit           int32
+	Status          NullThreadStatus
+	CursorRank      pgtype.Int4
+	CursorCreatedAt pgtype.Timestamptz
+	CursorID        pgtype.UUID
+}
+
+func (q *Queries) ListVideoThreadsForAdmin(ctx context.Context, arg ListVideoThreadsForAdminParams) ([]VideoThread, error) {
+	rows, err := q.db.Query(ctx, listVideoThreadsForAdmin,
+		arg.Limit,
+		arg.Status,
+		arg.CursorRank,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VideoThread{}
+	for rows.Next() {
+		var i VideoThread
+		if err := rows.Scan(
+			&i.ID,
+			&i.CoachClientID,
+			&i.Question,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVideoThreadsForCoachSide = `-- name: ListVideoThreadsForCoachSide :many
+SELECT vt.id, vt.coach_client_id, vt.question, vt.status, vt.created_at, vt.updated_at
+FROM video_threads vt
+JOIN coach_clients cc ON cc.id = vt.coach_client_id
+LEFT JOIN coach_profiles cp ON cp.actor_id = cc.coach_id
+WHERE (
+    cc.coach_id = $2::uuid
+    OR (
+      cc.status = 'active'
+      AND EXISTS (
+        SELECT 1 FROM assistant_links al
+        WHERE al.assistant_id = $2::uuid
+          AND al.coach_id = cc.coach_id
+      )
+    )
+    OR (
+      cc.status = 'active'
+      AND cp.supervisor_id = $2::uuid
+    )
+  )
+  AND ($3::thread_status IS NULL OR vt.status = $3::thread_status)
+  AND (
+    $4::int4 IS NULL
+    OR (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) > $4::int4
+    OR (
+      (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) = $4::int4
+      AND (vt.created_at, vt.id) < ($5::timestamptz, $6::uuid)
+    )
+  )
+ORDER BY (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) ASC, vt.created_at DESC, vt.id DESC
+LIMIT $1
+`
+
+type ListVideoThreadsForCoachSideParams struct {
+	Limit           int32
+	ViewerID        pgtype.UUID
+	Status          NullThreadStatus
+	CursorRank      pgtype.Int4
+	CursorCreatedAt pgtype.Timestamptz
+	CursorID        pgtype.UUID
+}
+
+func (q *Queries) ListVideoThreadsForCoachSide(ctx context.Context, arg ListVideoThreadsForCoachSideParams) ([]VideoThread, error) {
+	rows, err := q.db.Query(ctx, listVideoThreadsForCoachSide,
+		arg.Limit,
+		arg.ViewerID,
+		arg.Status,
+		arg.CursorRank,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VideoThread{}
+	for rows.Next() {
+		var i VideoThread
+		if err := rows.Scan(
+			&i.ID,
+			&i.CoachClientID,
+			&i.Question,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVideosByThreadID = `-- name: ListVideosByThreadID :many
 SELECT v.id, v.owner_id, v.coach_client_id, v.storage_path, v.content_type, v.duration_ms, v.size_bytes, v.status, v.session_log_id, v.exercise_id, v.created_at, v.updated_at
 FROM video_thread_videos vtv

@@ -28,6 +28,7 @@ fi
 DB_NAME="spotter_e2e_$(date +%s)_$$"
 STORAGE_DIR="$(mktemp -d)"
 LOG_DIR="$(mktemp -d)"
+DIST_DIR="$(mktemp -d)"
 API_PID=""
 WEB_PID=""
 
@@ -44,16 +45,17 @@ cleanup() {
   if [[ -x "${ROOT_DIR}/server/bin/e2edb" ]]; then
     "${ROOT_DIR}/server/bin/e2edb" -action drop -admin-url "${TEST_DATABASE_URL}" -db "${DB_NAME}" >/dev/null 2>&1
   fi
-  rm -rf "${STORAGE_DIR}" "${LOG_DIR}"
+  rm -rf "${STORAGE_DIR}" "${LOG_DIR}" "${DIST_DIR}"
 }
 trap cleanup EXIT
 
-echo "==> Building Go API and E2E DB helper..."
+echo "==> Building Go API, E2E DB helper, and stubagent..."
 mkdir -p "${ROOT_DIR}/server/bin"
 (
   cd "${ROOT_DIR}/server"
   go build -o ./bin/spotter-api ./cmd/api
   go build -o ./bin/e2edb ./cmd/e2edb
+  go build -o ./bin/stubagent ./cmd/stubagent
 )
 
 echo "==> Creating fresh E2E database ${DB_NAME}..."
@@ -92,11 +94,19 @@ for i in $(seq 1 60); do
 done
 curl -fsS "${API_URL}/health" >/dev/null
 
-echo "==> Starting Vite test server on ${WEB_URL}..."
+echo "==> Building Vite test bundle and starting preview server on ${WEB_URL}..."
+(
+  cd "${ROOT_DIR}/web"
+  npx vite build --mode test --outDir "${DIST_DIR}" --emptyOutDir
+) >"${LOG_DIR}/web-build.log" 2>&1 || {
+  echo "Vite test build failed:" >&2
+  cat "${LOG_DIR}/web-build.log" >&2
+  exit 1
+}
 (
   cd "${ROOT_DIR}/web"
   VITE_API_PROXY_TARGET="${API_URL}" \
-  npx vite --mode test --host 127.0.0.1 --port "${WEB_PORT}" --strictPort
+  npx vite preview --mode test --outDir "${DIST_DIR}" --host 127.0.0.1 --port "${WEB_PORT}" --strictPort
 ) >"${LOG_DIR}/web.log" 2>&1 &
 WEB_PID=$!
 
