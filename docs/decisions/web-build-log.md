@@ -23,3 +23,20 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Decision:** When a signed-in member has no active coaching link (`!me.link`), `/app` renders the onboarding setup card (pre-filled with `me.actor.display_name`, `me.actor.unit_pref`, and the browser's IANA timezone via `Intl.DateTimeFormat().resolvedOptions().timeZone` when `me.actor.timezone === "UTC"`) directly above the Choose a Coach list, with an inline Save button calling `PATCH /v1/me` (and also auto-saving preferences when picking/auto-assigning a coach if the user edited them without clicking Save first). Members can also edit these anytime on the Me tab (`/app/me`).
 - **Why:** Keeps onboarding frictionless with zero extra server schema changes while ensuring display name, unit preference, and browser timezone are confirmed before/during coach selection (matching W1 and J-1).
 - **Files touched:** `web/src/member/ChooseCoachPage.tsx`, `web/src/member/MePage.tsx`, `web/src/member/MemberTodayPage.tsx`.
+
+---
+
+## W2 — Plans, logging, check-ins, profile, progress
+
+### D-W2-1: Using `GET /v1/time` for `next_reveal_at` relative time and workout `completed_at`
+- **Question:** In local/test/dev environments the server runs with a controllable clock (`POST /v1/admin/clock/advance`), while the browser's `Date.now()` stays at wall-clock time. Computing relative time or `completed_at` from browser `new Date()` would diverge from the server clock (or fail R-L1 "must not be in the future").
+- **Decision:** Fetch `GET /v1/time` via `useServerTimeQuery()` (and refresh right before submitting a workout log) so `"Next session appears in 1 day"` (formatted with `Intl.RelativeTimeFormat(..., { numeric: "always" })`) and `POST /v1/sessions/{id}/log`'s `completed_at` always use the server's clock.
+- **Why:** Thin-client principle (W-1) and deterministic controllable-clock tests (WT-2, J-2).
+- **Files touched:** `web/src/api/queries/time.ts`, `web/src/lib/format.ts`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/WorkoutLoggerPage.tsx`.
+
+### D-W2-2: Tracking "Updated by your coach" tag client-side from `session.updated` events
+- **Question:** `GET /v1/me/sessions` does not carry a per-member "unread update" flag; `10-web-app.md` §10.6 specifies showing `"Updated by your coach"` on sessions with a `session.updated` event (`visible_to_client: true`) since the member last opened them.
+- **Decision:** In `web/src/api/events.ts`, whenever the poller receives `session.updated` with `payload.visible_to_client === true`, record `session-updated:<session_id>` in `localStorage` via `storage.ts` (W-E3 "last seen" display state). Opening `/app/sessions/:sessionId` records `session-opened:<session_id>`, clearing the tag.
+- **Why:** Matches §10.6 and W-E3 without inventing server-side read receipts.
+- **Files touched:** `web/src/api/events.ts`, `web/src/lib/storage.ts`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/MemberSessionPage.tsx`.
+

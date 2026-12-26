@@ -32,6 +32,7 @@ export function formatRelativeTime(
   targetIso: string,
   now: Date = new Date(),
   locale = "en-US",
+  numeric: "auto" | "always" = "auto",
 ): string {
   const target = new Date(targetIso);
   if (Number.isNaN(target.getTime())) {
@@ -39,7 +40,7 @@ export function formatRelativeTime(
   }
   const diffSeconds = Math.round((target.getTime() - now.getTime()) / 1000);
   const absSeconds = Math.abs(diffSeconds);
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric });
 
   if (absSeconds < 60) {
     return rtf.format(diffSeconds, "second");

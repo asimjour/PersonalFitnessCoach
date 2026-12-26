@@ -3,11 +3,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, homePathForRole, useAuth } from "./auth/AuthProvider";
 import { RequireRole } from "./auth/RequireRole";
 import { SignInPage } from "./auth/SignInPage";
+import { CheckInPage } from "./member/CheckInPage";
 import { ChooseCoachPage } from "./member/ChooseCoachPage";
 import { InvitePage } from "./member/InvitePage";
 import { MePage } from "./member/MePage";
+import { MemberHistoryPage } from "./member/MemberHistoryPage";
+import { MemberProgressPage } from "./member/MemberProgressPage";
+import { MemberSessionPage } from "./member/MemberSessionPage";
 import { MemberPlaceholderScreen, MemberShell } from "./member/MemberShell";
 import { MemberTodayPage } from "./member/MemberTodayPage";
+import { WorkoutLoggerPage } from "./member/WorkoutLoggerPage";
+import { CoachClientDetailPage } from "./coach/CoachClientDetailPage";
 import { CoachClientsPage } from "./coach/CoachClientsPage";
 import { CoachExercisesPage } from "./coach/CoachExercisesPage";
 import { CoachInvitationsPage } from "./coach/CoachInvitationsPage";
@@ -58,15 +64,11 @@ export function AppRoutes() {
       >
         <Route index element={<MemberTodayPage />} />
         <Route path="coaches" element={<ChooseCoachPage />} />
-        <Route
-          path="history"
-          element={
-            <MemberPlaceholderScreen
-              title="History"
-              description="Completed and skipped workouts will appear here."
-            />
-          }
-        />
+        <Route path="sessions/:sessionId" element={<MemberSessionPage />} />
+        <Route path="sessions/:sessionId/log" element={<WorkoutLoggerPage />} />
+        <Route path="check-in/:logId" element={<CheckInPage />} />
+        <Route path="history" element={<MemberHistoryPage />} />
+        <Route path="progress" element={<MemberProgressPage />} />
         <Route
           path="videos"
           element={
@@ -106,6 +108,7 @@ export function AppRoutes() {
           }
         />
         <Route path="clients" element={<CoachClientsPage />} />
+        <Route path="clients/:linkId" element={<CoachClientDetailPage />} />
         <Route
           path="videos"
           element={

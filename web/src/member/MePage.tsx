@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useUpdateMeMutation } from "../api/queries/me";
 import { ErrorView } from "../components/ErrorView";
+import { ProfileEditor } from "../components/ProfileEditor";
 import ui from "../styles/ui.module.css";
 
 export function MePage() {
@@ -132,6 +133,17 @@ export function MePage() {
           </div>
         </form>
       </section>
+
+      {me?.link && (
+        <section className={ui.stack} aria-label="Training profile">
+          <ProfileEditor
+            linkId={me.link.id}
+            allowSummary={false}
+            timezone={me.actor.timezone}
+            submitLabel="Save training profile"
+          />
+        </section>
+      )}
     </div>
   );
 }

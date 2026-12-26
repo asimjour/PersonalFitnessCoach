@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useClientsQuery } from "../api/queries/clients";
 import { Empty } from "../components/Empty";
@@ -45,7 +46,9 @@ export function CoachClientsPage() {
               {clientsQuery.data.items.map((item) => (
                 <tr key={item.link_id}>
                   <td>
-                    <strong>{item.client.display_name}</strong>
+                    <Link to={`/coach/clients/${item.link_id}`}>
+                      <strong>{item.client.display_name}</strong>
+                    </Link>
                     <div className={ui.muted}>{item.client.email}</div>
                   </td>
                   <td>
