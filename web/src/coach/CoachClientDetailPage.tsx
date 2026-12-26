@@ -2,12 +2,13 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useLinkQuery } from "../api/queries/links";
 import { useAuth } from "../auth/AuthProvider";
-import { Empty } from "../components/Empty";
+import { ChatThread } from "../components/ChatThread";
 import { ErrorView } from "../components/ErrorView";
 import { HistoryList } from "../components/HistoryList";
 import { ProfileEditor } from "../components/ProfileEditor";
 import { ProgressView } from "../components/ProgressView";
 import { CoachClientVideosTab } from "./CoachClientVideosTab";
+import { CoachMeetingsTab } from "./CoachMeetingsTab";
 import { CoachQueueTab } from "./CoachQueueTab";
 import ui from "../styles/ui.module.css";
 
@@ -109,15 +110,8 @@ export function CoachClientDetailPage() {
         />
       )}
       {tab === "videos" && <CoachClientVideosTab linkId={link.id} timezone={timezone} />}
-      {tab === "chat" && (
-        <Empty title="Chat" description="Conversation messages will appear here in W4." />
-      )}
-      {tab === "meetings" && (
-        <Empty
-          title="Meetings"
-          description="Meeting requests and scheduling will appear here in W4."
-        />
-      )}
+      {tab === "chat" && <ChatThread linkId={link.id} viewerRole="coach" timezone={timezone} />}
+      {tab === "meetings" && <CoachMeetingsTab linkId={link.id} timezone={timezone} />}
     </div>
   );
 }
