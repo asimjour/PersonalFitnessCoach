@@ -71,3 +71,23 @@ export function clearWorkoutDraft(sessionId: string): void {
     // ignore storage errors
   }
 }
+
+export function markSessionUpdatedByCoach(sessionId: string, occurredAtIso: string): void {
+  setLastSeen(`session-updated:${sessionId}`, occurredAtIso);
+}
+
+export function markSessionOpenedByMember(sessionId: string, openedAtIso: string): void {
+  setLastSeen(`session-opened:${sessionId}`, openedAtIso);
+}
+
+export function isSessionUpdatedByCoach(sessionId: string): boolean {
+  const updated = getLastSeen(`session-updated:${sessionId}`);
+  if (!updated) {
+    return false;
+  }
+  const opened = getLastSeen(`session-opened:${sessionId}`);
+  if (!opened) {
+    return true;
+  }
+  return new Date(updated).getTime() > new Date(opened).getTime();
+}

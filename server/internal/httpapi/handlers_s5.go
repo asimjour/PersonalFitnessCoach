@@ -104,6 +104,24 @@ func (h *handlers) createVideoThread(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, status, res)
 }
 
+func (h *handlers) listAllVideoThreads(w http.ResponseWriter, r *http.Request) {
+	caller, ok := callerFromRequest(w, r)
+	if !ok {
+		return
+	}
+	limit, ok := parseLimitParam(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	res, err := h.videos.ListAllThreads(r.Context(), caller, q.Get("status"), q.Get("cursor"), limit)
+	if err != nil {
+		WriteDomainError(w, r, h.logger, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
+}
+
 func (h *handlers) listVideoThreads(w http.ResponseWriter, r *http.Request) {
 	caller, ok := callerFromRequest(w, r)
 	if !ok {

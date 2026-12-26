@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { appConfig } from "../config";
+import { markSessionUpdatedByCoach } from "../lib/storage";
 import { apiClient, unwrapApiResponse } from "./client";
 import type { components } from "./schema.d.ts";
 
@@ -219,6 +220,13 @@ export function useEventPoller(enabled: boolean): void {
           const seen = new Set<string>();
           const invalidations: Promise<void>[] = [];
           for (const ev of feed.events) {
+            if (
+              ev.type === "session.updated" &&
+              ev.subject.id &&
+              ev.payload?.visible_to_client === true
+            ) {
+              markSessionUpdatedByCoach(ev.subject.id, ev.occurred_at);
+            }
             for (const key of queryKeysForEvent(ev)) {
               const sig = JSON.stringify(key);
               if (!seen.has(sig)) {

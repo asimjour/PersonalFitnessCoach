@@ -583,6 +583,110 @@ func (s *Service) ListThreads(ctx context.Context, caller db.Actor, linkIDStr, s
 	return ThreadPage{Items: items, NextCursor: nextCursor}, nil
 }
 
+type allThreadsCursor struct {
+	Rank int32     `json:"r"`
+	Time time.Time `json:"t"`
+	ID   string    `json:"i"`
+}
+
+func threadStatusRank(st db.ThreadStatus) int32 {
+	switch st {
+	case db.ThreadStatusOpen:
+		return 0
+	case db.ThreadStatusAnswered:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// ListAllThreads lists video threads across all links visible to a coach-side caller (or admin),
+// ordered waiting (open) first, then answered, then closed, newest first within each status.
+func (s *Service) ListAllThreads(ctx context.Context, caller db.Actor, statusFilter, cursor string, limit int) (ThreadPage, error) {
+	if caller.Role == db.ActorRoleClient {
+		return ThreadPage{}, fmt.Errorf("%w: clients must list video threads via their coaching link", domain.ErrForbidden)
+	}
+	pageSize, err := domain.NormalizeLimit(limit, 50, 200)
+	if err != nil {
+		return ThreadPage{}, err
+	}
+	var statusParam db.NullThreadStatus
+	if st := strings.TrimSpace(statusFilter); st != "" {
+		switch db.ThreadStatus(st) {
+		case db.ThreadStatusOpen, db.ThreadStatusAnswered, db.ThreadStatusClosed:
+			statusParam = db.NullThreadStatus{ThreadStatus: db.ThreadStatus(st), Valid: true}
+		default:
+			return ThreadPage{}, domain.ValidationError("status", "must be open, answered, or closed")
+		}
+	}
+
+	var cursorRank pgtype.Int4
+	var cursorCreatedAt pgtype.Timestamptz
+	var cursorID pgtype.UUID
+	if cursor != "" {
+		var c allThreadsCursor
+		if err := domain.DecodeCursor(cursor, &c); err != nil {
+			return ThreadPage{}, err
+		}
+		id, err := db.ParseUUID(c.ID)
+		if err != nil {
+			return ThreadPage{}, domain.ValidationError("cursor", "invalid cursor id")
+		}
+		cursorRank = pgtype.Int4{Int32: c.Rank, Valid: true}
+		cursorCreatedAt = db.Timestamptz(c.Time)
+		cursorID = id
+	}
+
+	q := db.New(s.pool)
+	var rows []db.VideoThread
+	if caller.Role == db.ActorRoleAdmin {
+		rows, err = q.ListVideoThreadsForAdmin(ctx, db.ListVideoThreadsForAdminParams{
+			Limit:           int32(pageSize + 1),
+			Status:          statusParam,
+			CursorRank:      cursorRank,
+			CursorCreatedAt: cursorCreatedAt,
+			CursorID:        cursorID,
+		})
+	} else {
+		rows, err = q.ListVideoThreadsForCoachSide(ctx, db.ListVideoThreadsForCoachSideParams{
+			Limit:           int32(pageSize + 1),
+			ViewerID:        caller.ID,
+			Status:          statusParam,
+			CursorRank:      cursorRank,
+			CursorCreatedAt: cursorCreatedAt,
+			CursorID:        cursorID,
+		})
+	}
+	if err != nil {
+		return ThreadPage{}, fmt.Errorf("list all video threads: %w", err)
+	}
+
+	var nextCursor *string
+	if len(rows) > pageSize {
+		rows = rows[:pageSize]
+		last := rows[len(rows)-1]
+		enc, err := domain.EncodeCursor(allThreadsCursor{
+			Rank: threadStatusRank(last.Status),
+			Time: last.CreatedAt.Time.UTC(),
+			ID:   db.UUIDString(last.ID),
+		})
+		if err != nil {
+			return ThreadPage{}, err
+		}
+		nextCursor = &enc
+	}
+
+	items := make([]ThreadView, 0, len(rows))
+	for _, r := range rows {
+		tv, err := hydrateThread(ctx, q, r)
+		if err != nil {
+			return ThreadPage{}, err
+		}
+		items = append(items, tv)
+	}
+	return ThreadPage{Items: items, NextCursor: nextCursor}, nil
+}
+
 // GetThread returns one hydrated video thread with its videos and comments.
 func (s *Service) GetThread(ctx context.Context, caller db.Actor, threadIDStr string) (ThreadView, error) {
 	threadID, err := db.ParseUUID(threadIDStr)

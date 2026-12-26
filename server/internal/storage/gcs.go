@@ -50,13 +50,15 @@ func (g *GCS) Close() error {
 	return g.client.Close()
 }
 
-// SignedUploadURL generates a V4 signed PUT URL valid for UploadURLTTL (1h, R-V1).
+// SignedUploadURL generates a V4 signed POST URL for initiating a GCS resumable upload
+// valid for UploadURLTTL (1h, R-V1, W-V2).
 func (g *GCS) SignedUploadURL(_ context.Context, path, contentType string, _ int64, now time.Time) (SignedUpload, error) {
 	exp := now.UTC().Add(UploadURLTTL)
 	signedURL, err := g.signURL(path, &gcs.SignedURLOptions{
 		Scheme:      gcs.SigningSchemeV4,
-		Method:      http.MethodPut,
+		Method:      http.MethodPost,
 		ContentType: contentType,
+		Headers:     []string{"x-goog-resumable:start"},
 		Expires:     exp,
 	})
 	if err != nil {
@@ -64,9 +66,10 @@ func (g *GCS) SignedUploadURL(_ context.Context, path, contentType string, _ int
 	}
 	return SignedUpload{
 		URL:    signedURL,
-		Method: http.MethodPut,
+		Method: http.MethodPost,
 		Headers: map[string]string{
-			"Content-Type": contentType,
+			"Content-Type":     contentType,
+			"x-goog-resumable": "start",
 		},
 		ExpiresAt: exp,
 	}, nil

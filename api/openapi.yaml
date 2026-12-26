@@ -1774,6 +1774,39 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/video-threads:
+    get:
+      summary: List video threads across all coached/supervised links (waiting first)
+      operationId: listAllVideoThreads
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, answered, closed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated video threads ordered waiting/open first, then newest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoThreadPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /v1/video-threads/{id}:
     get:
       summary: Get one video thread with videos and comments
@@ -2370,16 +2403,31 @@ components:
             $ref: "#/components/schemas/CoachCard"
         next_cursor:
           type: ["string", "null"]
+    ClientCoachRef:
+      type: object
+      additionalProperties: false
+      required: [id, display_name, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        kind:
+          type: string
+          enum: [human, agent]
     ClientSummary:
       type: object
       additionalProperties: false
-      required: [link_id, client, started_at, last_active_at, visible_count, hidden_count, last_check_in]
+      required: [link_id, client, coach, started_at, last_active_at, visible_count, hidden_count, last_check_in, low_queue, inactive]
       properties:
         link_id:
           type: string
           format: uuid
         client:
           $ref: "#/components/schemas/Actor"
+        coach:
+          $ref: "#/components/schemas/ClientCoachRef"
         started_at:
           type: string
           format: date-time
@@ -2391,7 +2439,13 @@ components:
         hidden_count:
           type: integer
         last_check_in:
-          type: ["object", "null"]
+          oneOf:
+            - $ref: "#/components/schemas/CheckIn"
+            - type: "null"
+        low_queue:
+          type: boolean
+        inactive:
+          type: boolean
     ClientSummaryPage:
       type: object
       additionalProperties: false

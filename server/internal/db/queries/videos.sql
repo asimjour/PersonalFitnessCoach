@@ -82,6 +82,53 @@ WHERE coach_client_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $2;
 
+-- name: ListVideoThreadsForAdmin :many
+SELECT vt.*
+FROM video_threads vt
+WHERE (sqlc.narg('status')::thread_status IS NULL OR vt.status = sqlc.narg('status')::thread_status)
+  AND (
+    sqlc.narg('cursor_rank')::int4 IS NULL
+    OR (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) > sqlc.narg('cursor_rank')::int4
+    OR (
+      (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) = sqlc.narg('cursor_rank')::int4
+      AND (vt.created_at, vt.id) < (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_id')::uuid)
+    )
+  )
+ORDER BY (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) ASC, vt.created_at DESC, vt.id DESC
+LIMIT $1;
+
+-- name: ListVideoThreadsForCoachSide :many
+SELECT vt.*
+FROM video_threads vt
+JOIN coach_clients cc ON cc.id = vt.coach_client_id
+LEFT JOIN coach_profiles cp ON cp.actor_id = cc.coach_id
+WHERE (
+    cc.coach_id = sqlc.arg('viewer_id')::uuid
+    OR (
+      cc.status = 'active'
+      AND EXISTS (
+        SELECT 1 FROM assistant_links al
+        WHERE al.assistant_id = sqlc.arg('viewer_id')::uuid
+          AND al.coach_id = cc.coach_id
+      )
+    )
+    OR (
+      cc.status = 'active'
+      AND cp.supervisor_id = sqlc.arg('viewer_id')::uuid
+    )
+  )
+  AND (sqlc.narg('status')::thread_status IS NULL OR vt.status = sqlc.narg('status')::thread_status)
+  AND (
+    sqlc.narg('cursor_rank')::int4 IS NULL
+    OR (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) > sqlc.narg('cursor_rank')::int4
+    OR (
+      (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) = sqlc.narg('cursor_rank')::int4
+      AND (vt.created_at, vt.id) < (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_id')::uuid)
+    )
+  )
+ORDER BY (CASE vt.status WHEN 'open' THEN 0 WHEN 'answered' THEN 1 ELSE 2 END) ASC, vt.created_at DESC, vt.id DESC
+LIMIT $1;
+
 -- name: ListVideosByThreadID :many
 SELECT v.*
 FROM video_thread_videos vtv

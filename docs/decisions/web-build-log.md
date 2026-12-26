@@ -1,0 +1,89 @@
+# Web App Build Decisions Log
+
+Decisions recorded during autonomous implementation of web milestones W1–W6 (per spec principles in `AGENTS.md` §2 and `docs/spec/10-web-app.md`).
+
+---
+
+## W1 — Accounts and coach matching
+
+### D-W1-1: `ClientSummary` server computation (`low_queue`, `inactive`, `last_check_in`, `coach`)
+- **Question:** How should `GET /v1/clients` compute `visible_count`, `hidden_count`, `low_queue`, `inactive`, `last_check_in`, and `coach` (F-3)?
+- **Decision:** Computed entirely on the server in `matching.Service.ListClients` using the injected `clock.Clock`:
+  - `visible_count`: queued sessions on the link with `visible_from IS NOT NULL AND visible_from <= now`.
+  - `hidden_count`: queued sessions on the link with `visible_from IS NULL`.
+  - `low_queue`: `hidden_count == 0` (matching R-Q8).
+  - `inactive`: `COALESCE(client.last_active_at, link.started_at) <= now - 7 days` (matching R-T1 `ListInactiveActiveLinks`).
+  - `last_check_in`: latest `check_ins` row for the link (typed as `CheckIn | null` in OpenAPI via `ListLatestCheckInsForLinks`), avoiding N+1 queries.
+  - `coach`: `{id, display_name, kind}` from `actors`.
+- **Why:** Thin-client principle (W-1) and F-3 requirement; mirrors the server's exact queue and inactivity rules without duplicating logic in the browser.
+- **Files touched:** `server/internal/db/queries/matching.sql`, `server/internal/db/matching.sql.go`, `server/internal/domain/matching/service.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `server/internal/httpapi/w1_api_test.go`.
+
+### D-W1-2: First sign-in profile confirmation flow for members
+- **Question:** The API has no separate `onboarded_at` boolean on `Actor`; when should the member's first-sign-in screen (confirm display name, `kg`/`lb` unit, and browser-prefilled timezone) be shown?
+- **Decision:** When a signed-in member has no active coaching link (`!me.link`), `/app` renders the onboarding setup card (pre-filled with `me.actor.display_name`, `me.actor.unit_pref`, and the browser's IANA timezone via `Intl.DateTimeFormat().resolvedOptions().timeZone` when `me.actor.timezone === "UTC"`) directly above the Choose a Coach list, with an inline Save button calling `PATCH /v1/me` (and also auto-saving preferences when picking/auto-assigning a coach if the user edited them without clicking Save first). Members can also edit these anytime on the Me tab (`/app/me`).
+- **Why:** Keeps onboarding frictionless with zero extra server schema changes while ensuring display name, unit preference, and browser timezone are confirmed before/during coach selection (matching W1 and J-1).
+- **Files touched:** `web/src/member/ChooseCoachPage.tsx`, `web/src/member/MePage.tsx`, `web/src/member/MemberTodayPage.tsx`.
+
+---
+
+## W2 — Plans, logging, check-ins, profile, progress
+
+### D-W2-1: Using `GET /v1/time` for `next_reveal_at` relative time and workout `completed_at`
+- **Question:** In local/test/dev environments the server runs with a controllable clock (`POST /v1/admin/clock/advance`), while the browser's `Date.now()` stays at wall-clock time. Computing relative time or `completed_at` from browser `new Date()` would diverge from the server clock (or fail R-L1 "must not be in the future").
+- **Decision:** Fetch `GET /v1/time` via `useServerTimeQuery()` (and refresh right before submitting a workout log) so `"Next session appears in 1 day"` (formatted with `Intl.RelativeTimeFormat(..., { numeric: "always" })`) and `POST /v1/sessions/{id}/log`'s `completed_at` always use the server's clock.
+- **Why:** Thin-client principle (W-1) and deterministic controllable-clock tests (WT-2, J-2).
+- **Files touched:** `web/src/api/queries/time.ts`, `web/src/lib/format.ts`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/WorkoutLoggerPage.tsx`.
+
+### D-W2-2: Tracking "Updated by your coach" tag client-side from `session.updated` events
+- **Question:** `GET /v1/me/sessions` does not carry a per-member "unread update" flag; `10-web-app.md` §10.6 specifies showing `"Updated by your coach"` on sessions with a `session.updated` event (`visible_to_client: true`) since the member last opened them.
+- **Decision:** In `web/src/api/events.ts`, whenever the poller receives `session.updated` with `payload.visible_to_client === true`, record `session-updated:<session_id>` in `localStorage` via `storage.ts` (W-E3 "last seen" display state). Opening `/app/sessions/:sessionId` records `session-opened:<session_id>`, clearing the tag.
+- **Why:** Matches §10.6 and W-E3 without inventing server-side read receipts.
+- **Files touched:** `web/src/api/events.ts`, `web/src/lib/storage.ts`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/MemberSessionPage.tsx`.
+
+---
+
+## W3 — Video feedback
+
+### D-W3-1: Cross-client `GET /v1/video-threads?status=` ordering and client names
+- **Question:** How should `GET /v1/video-threads?status=` order threads ("waiting first" per `10-web-app.md` §10.7) and should `VideoThread` stay unchanged in schema?
+- **Decision:** Keep `VideoThread` schema identical to `05-api.md` (`{id, link_id, question, status, videos, comments, created_at}`), order `ListVideoThreadsForCoachSide` / `ListVideoThreadsForAdmin` by status rank (`open` first, then `answered`, then `closed`) followed by `created_at DESC, id DESC` with a composite cursor `(rank, created_at, id)`, and display client names on `/coach/videos` via the cached `GET /v1/clients` query.
+- **Why:** Matches `05-api.md` cleanly with zero breaking schema additions while giving coaches deterministic waiting-first pagination across both direct and supervised links.
+- **Files touched:** `server/internal/db/queries/videos.sql`, `server/internal/db/videos.sql.go`, `server/internal/domain/videos/service.go`, `server/internal/httpapi/handlers_s5.go`, `server/internal/httpapi/server.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `web/src/coach/CoachVideosPage.tsx`.
+
+### D-W3-2: Local dev storage HTTP Range support (`http.ServeContent`) and duration scrubber for W-V4 fallback
+- **Question:** Local dev storage (`/dev-storage/`) previously streamed files with `io.Copy` without `Accept-Ranges` / `206 Partial Content` / `HEAD`, which stalls `<video>` seeking in WebKit/Chromium; additionally, Chromium does not decode HTTP `video/quicktime` (`.mov`) responses natively (triggering W-V4 fallback).
+- **Decision:** Updated `server/internal/storage/local.go` to serve `GET`/`HEAD` downloads with `http.ServeContent` (preserving the signed `Content-Type` header), and added an accessible `"Clip position"` range scrubber in `VideoPlayer.tsx` synced with `<video>` so timestamped comments and seek work against `clip.duration_ms` even when a browser enters W-V4 fallback.
+- **Why:** Matches GCS's HTTP range behavior in local/E2E testing and satisfies W-V4 ("Comments still work against the clip's duration").
+- **Files touched:** `server/internal/storage/local.go`, `web/src/components/VideoPlayer.tsx`.
+
+---
+
+## W4 — Chat and meetings
+
+### D-W4-1: Chat "New" dot baseline and coach-timezone meeting scheduling without an external date library
+- **Question:** How should the "New" dot in chat (W-E3) behave on initial view vs live updates, and how should date+time inputs in the coach's IANA timezone convert to UTC ISO-8601 without adding a date library?
+- **Decision:** Store per-link `chat:<link_id>` last-seen timestamps in `localStorage` (W-E3 display state only). On opening Chat, set the baseline from `localStorage` (or the newest already-present message if never seen); incoming messages from another actor newer than that baseline show a `"New"` dot until the viewer sends a message or leaves the view. For meeting scheduling, convert `YYYY-MM-DD` + `HH:MM` in the coach's IANA timezone using a two-pass `Intl.DateTimeFormat` fixed-point offset conversion (`zonedDateTimeToISO`) and default the date input to tomorrow relative to `GET /v1/time` so controllable-clock tests stay deterministic.
+- **Why:** Follows W-E3 (no server read receipts), §10.3 (no external date library), and W-1/WT-2 (server clock).
+- **Files touched:** `web/src/components/ChatThread.tsx`, `web/src/coach/CoachMeetingsTab.tsx`, `web/src/lib/format.ts`.
+
+---
+
+## W5 — Coach desk (briefing, drafts, escalations, supervision)
+
+### D-W5-1: Running the Go `stubagent --once` binary from Playwright journeys J-6 and J-7
+- **Question:** `11-web-milestones.md` W5 specifies running the stub agent with one poll-and-react step per test step in J-6 and J-7. How should Playwright invoke it cleanly without sleeps or a long-lived background agent?
+- **Decision:** Build `server/bin/stubagent` alongside `spotter-api` and `e2edb` in `web/e2e/run-e2e.sh`, and invoke `stubagent --api <E2E_API_URL> --key <agent_key> --once` synchronously via `execFileSync` at the exact points in J-6 (assistant) and J-7 (AI coach).
+- **Why:** Deterministic, zero sleeps (WT-2), exercises the real Go stub agent binary over HTTP against the live E2E server.
+- **Files touched:** `web/e2e/run-e2e.sh`, `web/e2e/j5-j8-coach-desk.spec.ts`.
+
+---
+
+## W6 — Polish, accessibility, manifest, and F-4 (in-repo)
+
+### D-W6-1: Forwarding optional `SPOTTER_ADMIN_EMAILS` in `deploy-dev.yml` and keeping live Firebase/GCP setup for the owner
+- **Question:** How should F-4 (`SPOTTER_ADMIN_EMAILS` on Cloud Run dev) be addressed without modifying live Google Cloud or Firebase resources?
+- **Decision:** Update `.github/workflows/deploy-dev.yml` to pass optional `vars.SPOTTER_ADMIN_EMAILS` into Cloud Run via `--update-env-vars="^|^PUBLIC_URL=...[|SPOTTER_ADMIN_EMAILS=...]"` (using `|` as the gcloud delimiter so comma-separated admin email addresses with `@` are preserved verbatim). Keep `.github/workflows/deploy-web.yml` gated on `vars.GCP_PROJECT_NUMBER != '' && vars.FIREBASE_WEB_API_KEY != ''` so PR checks skip cleanly until the owner registers the Firebase web app and sets the repository variables.
+- **Why:** Completes every in-repo piece of F-4 and W6 safely without touching live cloud resources; remaining Firebase/dev-smoke steps are documented under "Waiting on the owner" in PR #7.
+- **Files touched:** `.github/workflows/deploy-dev.yml`, `web/public/manifest.webmanifest`, `web/public/icon.svg`, `web/public/icon-192.png`, `web/public/icon-512.png`, `web/index.html`, `web/README.md`, `web/e2e/w6-polish-and-a11y.spec.ts`.
+
+

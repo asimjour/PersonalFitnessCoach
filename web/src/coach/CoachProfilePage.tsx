@@ -1,0 +1,186 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "../auth/AuthProvider";
+import { useUpdateCoachProfileMutation } from "../api/queries/coaches";
+import { useUpdateMeMutation } from "../api/queries/me";
+import { ErrorView } from "../components/ErrorView";
+import ui from "../styles/ui.module.css";
+
+export function CoachProfilePage() {
+  const { me } = useAuth();
+  const updateMe = useUpdateMeMutation();
+  const updateProfile = useUpdateCoachProfileMutation();
+
+  const [displayName, setDisplayName] = useState(me?.actor.display_name ?? "");
+  const [unitPref, setUnitPref] = useState<"kg" | "lb">(me?.actor.unit_pref ?? "kg");
+  const [timezone, setTimezone] = useState(me?.actor.timezone ?? "UTC");
+
+  const [bio, setBio] = useState(me?.coach_profile?.bio ?? "");
+  const [specialtiesText, setSpecialtiesText] = useState(
+    (me?.coach_profile?.specialties ?? []).join(", "),
+  );
+  const [acceptingClients, setAcceptingClients] = useState(
+    me?.coach_profile?.accepting_clients ?? true,
+  );
+  const [maxClients, setMaxClients] = useState(String(me?.coach_profile?.max_clients ?? 20));
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (me) {
+      setDisplayName(me.actor.display_name);
+      setUnitPref(me.actor.unit_pref);
+      setTimezone(me.actor.timezone);
+      if (me.coach_profile) {
+        setBio(me.coach_profile.bio);
+        setSpecialtiesText(me.coach_profile.specialties.join(", "));
+        setAcceptingClients(me.coach_profile.accepting_clients);
+        setMaxClients(String(me.coach_profile.max_clients));
+      }
+    }
+  }, [me]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    const specialties = specialtiesText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedMax = Number.parseInt(maxClients, 10);
+
+    await Promise.all([
+      updateMe.mutateAsync({
+        display_name: displayName.trim(),
+        unit_pref: unitPref,
+        timezone: timezone.trim() || "UTC",
+      }),
+      updateProfile.mutateAsync({
+        bio: bio.trim(),
+        specialties,
+        accepting_clients: acceptingClients,
+        max_clients: Number.isNaN(parsedMax) ? 20 : parsedMax,
+      }),
+    ]);
+    setSaved(true);
+  };
+
+  const saving = updateMe.isPending || updateProfile.isPending;
+  const error = updateMe.error ?? updateProfile.error;
+
+  return (
+    <div className={ui.stack}>
+      <h1 className={ui.pageTitle}>Coach profile</h1>
+
+      <form className={ui.card} onSubmit={(e) => void handleSubmit(e)}>
+        <div className={ui.grid2}>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="coach-name">
+              Display name
+            </label>
+            <input
+              id="coach-name"
+              type="text"
+              className={ui.input}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="coach-unit">
+              Weight unit
+            </label>
+            <select
+              id="coach-unit"
+              className={ui.select}
+              value={unitPref}
+              onChange={(e) => setUnitPref(e.target.value as "kg" | "lb")}
+            >
+              <option value="kg">Kilograms (kg)</option>
+              <option value="lb">Pounds (lb)</option>
+            </select>
+          </div>
+
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="coach-tz">
+              Timezone
+            </label>
+            <input
+              id="coach-tz"
+              type="text"
+              className={ui.input}
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="coach-max-clients">
+              Max clients
+            </label>
+            <input
+              id="coach-max-clients"
+              type="number"
+              min={0}
+              className={ui.input}
+              value={maxClients}
+              onChange={(e) => setMaxClients(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="coach-bio">
+            Bio
+          </label>
+          <textarea
+            id="coach-bio"
+            className={ui.textarea}
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder="Describe your coaching background and style"
+          />
+        </div>
+
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="coach-specialties">
+            Specialties (comma-separated)
+          </label>
+          <input
+            id="coach-specialties"
+            type="text"
+            className={ui.input}
+            value={specialtiesText}
+            onChange={(e) => setSpecialtiesText(e.target.value)}
+            placeholder="e.g. strength, powerlifting, mobility"
+          />
+        </div>
+
+        <label className={ui.checkboxLabel}>
+          <input
+            type="checkbox"
+            className={ui.checkbox}
+            checked={acceptingClients}
+            onChange={(e) => setAcceptingClients(e.target.checked)}
+          />
+          Accepting new clients in the coach directory
+        </label>
+
+        {error ? <ErrorView error={error} title="Could not save profile" /> : null}
+        {saved && (
+          <p className={ui.bannerSuccess} role="status">
+            Profile saved.
+          </p>
+        )}
+
+        <div>
+          <button type="submit" className={ui.primaryButton} disabled={saving}>
+            {saving ? "Saving…" : "Save profile"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

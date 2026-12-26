@@ -21,7 +21,10 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 )
 
-const invitationTTL = 14 * 24 * time.Hour
+const (
+	invitationTTL       = 14 * 24 * time.Hour
+	inactivityThreshold = 7 * 24 * time.Hour
+)
 
 // Service implements coach directory, matching, invitations, and client listings (R-M1 to R-M5).
 type Service struct {
@@ -59,15 +62,37 @@ type CoachCardPage struct {
 	NextCursor *string     `json:"next_cursor"`
 }
 
+// ClientCoachRef identifies the coach assigned to a client link.
+type ClientCoachRef struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	Kind        string `json:"kind"`
+}
+
+// ClientCheckInSummary represents the latest check-in returned on ClientSummary (F-3).
+type ClientCheckInSummary struct {
+	ID           string    `json:"id"`
+	SessionLogID string    `json:"session_log_id"`
+	Effort       int32     `json:"effort"`
+	Feeling      int32     `json:"feeling"`
+	Pain         bool      `json:"pain"`
+	PainAreas    []string  `json:"pain_areas"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
 // ClientSummary summarizes an active coached client (docs/spec/05-api.md §5.2).
 type ClientSummary struct {
-	LinkID       string           `json:"link_id"`
-	Client       actors.ActorView `json:"client"`
-	StartedAt    time.Time        `json:"started_at"`
-	LastActiveAt *time.Time       `json:"last_active_at"`
-	VisibleCount int32            `json:"visible_count"`
-	HiddenCount  int32            `json:"hidden_count"`
-	LastCheckIn  any              `json:"last_check_in"`
+	LinkID       string                `json:"link_id"`
+	Client       actors.ActorView      `json:"client"`
+	Coach        ClientCoachRef        `json:"coach"`
+	StartedAt    time.Time             `json:"started_at"`
+	LastActiveAt *time.Time            `json:"last_active_at"`
+	VisibleCount int32                 `json:"visible_count"`
+	HiddenCount  int32                 `json:"hidden_count"`
+	LastCheckIn  *ClientCheckInSummary `json:"last_check_in"`
+	LowQueue     bool                  `json:"low_queue"`
+	Inactive     bool                  `json:"inactive"`
 }
 
 // ClientSummaryPage is a cursor-paginated list of ClientSummary.
@@ -380,9 +405,11 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 		return ClientSummaryPage{}, err
 	}
 
+	now := s.clock.Now().UTC()
 	params := db.ListActiveClientsForActorParams{
 		CoachID: caller.ID,
 		Limit:   int32(pageSize + 1),
+		Now:     db.Timestamptz(now),
 	}
 	if cursor != "" {
 		var c domain.TimeIDCursor
@@ -397,7 +424,8 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 		params.CursorID = id
 	}
 
-	rows, err := db.New(s.pool).ListActiveClientsForActor(ctx, params)
+	q := db.New(s.pool)
+	rows, err := q.ListActiveClientsForActor(ctx, params)
 	if err != nil {
 		return ClientSummaryPage{}, fmt.Errorf("list clients: %w", err)
 	}
@@ -416,10 +444,46 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 		nextCursor = &enc
 	}
 
+	linkIDs := make([]pgtype.UUID, 0, len(rows))
+	for _, r := range rows {
+		linkIDs = append(linkIDs, r.LinkID)
+	}
+	latestCheckIns := make(map[string]*ClientCheckInSummary, len(rows))
+	if len(linkIDs) > 0 {
+		ciRows, err := q.ListLatestCheckInsForLinks(ctx, linkIDs)
+		if err != nil {
+			return ClientSummaryPage{}, fmt.Errorf("load latest check-ins: %w", err)
+		}
+		for _, ci := range ciRows {
+			areas := ci.PainAreas
+			if areas == nil {
+				areas = []string{}
+			}
+			latestCheckIns[db.UUIDString(ci.LinkID)] = &ClientCheckInSummary{
+				ID:           db.UUIDString(ci.ID),
+				SessionLogID: db.UUIDString(ci.SessionLogID),
+				Effort:       ci.Effort,
+				Feeling:      ci.Feeling,
+				Pain:         ci.Pain,
+				PainAreas:    areas,
+				Note:         ci.Note,
+				CreatedAt:    ci.CreatedAt.Time.UTC(),
+			}
+		}
+	}
+
+	inactiveCutoff := now.Add(-inactivityThreshold)
 	items := make([]ClientSummary, 0, len(rows))
 	for _, r := range rows {
+		linkIDStr := db.UUIDString(r.LinkID)
+		startedAt := r.StartedAt.Time.UTC()
+		lastActive := db.TimePtr(r.ClientLastActiveAt)
+		activityAnchor := startedAt
+		if lastActive != nil {
+			activityAnchor = *lastActive
+		}
 		items = append(items, ClientSummary{
-			LinkID: db.UUIDString(r.LinkID),
+			LinkID: linkIDStr,
 			Client: actors.ActorView{
 				ID:           db.UUIDString(r.ClientID),
 				Kind:         string(r.ClientKind),
@@ -429,14 +493,21 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 				PhotoURL:     r.ClientPhotoUrl,
 				UnitPref:     string(r.ClientUnitPref),
 				Timezone:     r.ClientTimezone,
-				LastActiveAt: db.TimePtr(r.ClientLastActiveAt),
+				LastActiveAt: lastActive,
 				CreatedAt:    r.ClientCreatedAt.Time.UTC(),
 			},
-			StartedAt:    r.StartedAt.Time.UTC(),
-			LastActiveAt: db.TimePtr(r.ClientLastActiveAt),
-			VisibleCount: 0,
-			HiddenCount:  0,
-			LastCheckIn:  nil,
+			Coach: ClientCoachRef{
+				ID:          db.UUIDString(r.CoachID),
+				DisplayName: r.CoachDisplayName,
+				Kind:        string(r.CoachKind),
+			},
+			StartedAt:    startedAt,
+			LastActiveAt: lastActive,
+			VisibleCount: r.VisibleCount,
+			HiddenCount:  r.HiddenCount,
+			LastCheckIn:  latestCheckIns[linkIDStr],
+			LowQueue:     r.HiddenCount == 0,
+			Inactive:     !activityAnchor.After(inactiveCutoff),
 		})
 	}
 	return ClientSummaryPage{Items: items, NextCursor: nextCursor}, nil
