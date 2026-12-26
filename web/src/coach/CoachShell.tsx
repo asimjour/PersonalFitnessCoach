@@ -1,6 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { Empty } from "../components/Empty";
 import styles from "./CoachShell.module.css";
 
 interface CoachNavItem {
@@ -60,21 +59,6 @@ export function CoachShell() {
       <main className={styles.main}>
         <Outlet />
       </main>
-    </div>
-  );
-}
-
-export function CoachPlaceholderScreen({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <div>
-      <h1 className={styles.pageTitle}>{title}</h1>
-      <Empty title={title} description={description} />
     </div>
   );
 }
