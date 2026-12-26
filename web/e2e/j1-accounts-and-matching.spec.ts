@@ -15,15 +15,18 @@ test("J-1 Join by picking: coach updates profile, member sets lb and picks coach
   const s = `${browserName}-${Date.now()}`;
   const saraUid = `j1-sara-${s}`;
   const saraEmail = `j1-sara-${s}@example.com`;
+  const saraName = `Sara ${s}`;
+  const saraBio = `Strength and hypertrophy coach (${s})`;
   const amirUid = `j1-amir-${s}`;
   const amirEmail = `j1-amir-${s}@example.com`;
+  const amirName = `Amir ${s}`;
 
   await apiJson(request, "GET", "/v1/me", ADMIN_TOKEN);
   const saraMe = await apiJson<{ actor: { id: string } }>(
     request,
     "GET",
     "/v1/me",
-    devToken(saraUid, saraEmail, "Sara"),
+    devToken(saraUid, saraEmail, saraName),
   );
   await apiJson(request, "POST", `/v1/admin/actors/${saraMe.actor.id}/role`, ADMIN_TOKEN, {
     role: "coach",
@@ -39,13 +42,13 @@ test("J-1 Join by picking: coach updates profile, member sets lb and picks coach
     await coachPage.goto("/signin");
     await coachPage.getByLabel("Dev UID").fill(saraUid);
     await coachPage.getByLabel("Email").fill(saraEmail);
-    await coachPage.getByLabel("Display name (optional)").fill("Sara");
+    await coachPage.getByLabel("Display name (optional)").fill(saraName);
     await coachPage.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(coachPage).toHaveURL(/\/coach$/);
 
     await coachPage.getByRole("link", { name: "Profile" }).click();
     await expect(coachPage).toHaveURL(/\/coach\/profile$/);
-    await coachPage.getByLabel("Bio").fill("Strength and hypertrophy coach");
+    await coachPage.getByLabel("Bio").fill(saraBio);
     await coachPage.getByLabel("Specialties (comma-separated)").fill("strength, hypertrophy");
     await coachPage.getByRole("button", { name: "Save profile" }).click();
     await expect(coachPage.getByRole("status")).toContainText("Profile saved.");
@@ -55,24 +58,24 @@ test("J-1 Join by picking: coach updates profile, member sets lb and picks coach
     await memberPage.goto("/signin");
     await memberPage.getByLabel("Dev UID").fill(amirUid);
     await memberPage.getByLabel("Email").fill(amirEmail);
-    await memberPage.getByLabel("Display name (optional)").fill("Amir");
+    await memberPage.getByLabel("Display name (optional)").fill(amirName);
     await memberPage.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(memberPage).toHaveURL(/\/app$/);
     await memberPage.getByLabel("Weight unit").selectOption("lb");
     await memberPage.getByRole("button", { name: "Save details" }).click();
     await expect(memberPage.getByRole("status")).toContainText("Details saved.");
-    await expect(memberPage.getByText("Strength and hypertrophy coach")).toBeVisible();
+    await expect(memberPage.getByText(saraBio)).toBeVisible();
     await expectAccessible(memberPage, "Member Choose Coach (J-1)");
 
-    await memberPage.getByRole("button", { name: "Pick Sara" }).click();
+    await memberPage.getByRole("button", { name: `Pick ${saraName}` }).click();
     await expect(memberPage.getByText("Your coach is preparing your sessions")).toBeVisible();
     await expectAccessible(memberPage, "Member Today after picking coach (J-1)");
 
     // 3. Coach Sara sees Amir in her Clients list.
     await coachPage.getByRole("link", { name: "Clients" }).click();
     await expect(coachPage).toHaveURL(/\/coach\/clients$/);
-    await expect(coachPage.getByRole("cell", { name: /Amir/ })).toBeVisible();
+    await expect(coachPage.getByRole("cell", { name: new RegExp(amirName) })).toBeVisible();
     await expectAccessible(coachPage, "Coach Clients list (J-1)");
   } finally {
     await coachCtx.close();
@@ -178,6 +181,7 @@ test("J-1c Auto-assign and AI label: member sees AI coach badge and auto-assigns
   const supEmail = `j1c-sup-${s}@example.com`;
   const memUid = `j1c-mem-${s}`;
   const memEmail = `j1c-mem-${s}@example.com`;
+  const maxName = `Max ${s}`;
 
   await apiJson(request, "GET", "/v1/me", ADMIN_TOKEN);
   const supMe = await apiJson<{ actor: { id: string } }>(
@@ -206,7 +210,7 @@ test("J-1c Auto-assign and AI label: member sees AI coach badge and auto-assigns
     "/v1/admin/agents",
     ADMIN_TOKEN,
     {
-      display_name: "Max",
+      display_name: maxName,
       role: "coach",
       bio: "24/7 AI coach",
       specialties: ["strength"],
@@ -231,8 +235,9 @@ test("J-1c Auto-assign and AI label: member sees AI coach badge and auto-assigns
     await memberPage.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(memberPage).toHaveURL(/\/app$/);
-    await expect(memberPage.getByText("Max", { exact: true })).toBeVisible();
-    await expect(memberPage.getByText("AI coach", { exact: true })).toBeVisible();
+    const maxCard = memberPage.locator("article", { hasText: maxName });
+    await expect(maxCard).toBeVisible();
+    await expect(maxCard.getByText("AI coach", { exact: true })).toBeVisible();
     await expectAccessible(memberPage, "Member Choose AI Coach (J-1c)");
 
     await memberPage.getByRole("button", { name: "Assign me a coach" }).click();
