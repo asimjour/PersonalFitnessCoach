@@ -170,3 +170,166 @@ func TestW0_EventsCursor_CacheControl_InviteURL_QuickTime_And_AdminEmails(t *tes
 		t.Fatalf("R-R5 expected existing client promoted to admin on sign-in, got (%+v, %v)", promoted, err)
 	}
 }
+
+func TestW0_EventsCursorMatchesFeedVisibilityForAllRoles_EV_4_EV_8(t *testing.T) {
+	// Not t.Parallel(): asserts on pg_snapshot_xmin-gated GET /v1/events and GET /v1/events/cursor.
+
+	api := testkit.NewAPI(t)
+	admin := api.Admin()
+	sara := api.HumanCoach("sara-cur")
+	helper := api.Assistant("helper-cur", sara)
+	amir := api.ClientActor("amir-cur")
+
+	supervisor := api.HumanCoach("omid-cur")
+	max := api.AICoach("Max-cur", &supervisor)
+	elena := api.ClientActor("elena-cur")
+
+	unrelated := api.ClientActor("zara-cur")
+
+	actors := []struct {
+		name  string
+		actor testkit.TestActor
+	}{
+		{"client(amir)", amir},
+		{"client(elena)", elena},
+		{"coach(sara)", sara},
+		{"ai-coach(max)", max},
+		{"assistant(helper)", helper},
+		{"supervisor(omid)", supervisor},
+		{"unrelated(zara)", unrelated},
+		{"admin", admin},
+	}
+
+	getCursor := func(a testkit.TestActor) string {
+		t.Helper()
+		resp := api.DoAs(a, http.MethodGet, "/v1/events/cursor", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /v1/events/cursor for %s: %d (%s)", a.DisplayName, resp.StatusCode, string(resp.Body))
+		}
+		var out struct {
+			Cursor string `json:"cursor"`
+		}
+		resp.DecodeJSON(t, &out)
+		return out.Cursor
+	}
+
+	assertAllParity := func(stage string) map[string]string {
+		t.Helper()
+		cursors := make(map[string]string, len(actors))
+		for _, tc := range actors {
+			feed := api.Events(tc.actor, "")
+			head := getCursor(tc.actor)
+			if head != feed.NextCursor {
+				t.Fatalf("[%s] %s: /v1/events/cursor (%q) != GET /v1/events next_cursor (%q) (visible events=%d)",
+					stage, tc.name, head, feed.NextCursor, len(feed.Events))
+			}
+			if head != "" {
+				after := api.Events(tc.actor, head)
+				if len(after.Events) != 0 {
+					t.Fatalf("[%s] %s: expected 0 events after head cursor, got %d", stage, tc.name, len(after.Events))
+				}
+			}
+			cursors[tc.name] = head
+		}
+		return cursors
+	}
+
+	// Stage 0: empty feeds everywhere.
+	c0 := assertAllParity("empty")
+	if c0["unrelated(zara)"] != "" || c0["client(amir)"] != "" || c0["coach(sara)"] != "" {
+		t.Fatalf("expected empty initial cursors, got %+v", c0)
+	}
+
+	// Stage 1: start both coaching links.
+	var amirLink, elenaLink struct {
+		ID string `json:"id"`
+	}
+	api.DoAs(amir, http.MethodPost, "/v1/me/coach", map[string]any{"coach_id": sara.ID}).DecodeJSON(t, &amirLink)
+	api.DoAs(elena, http.MethodPost, "/v1/me/coach", map[string]any{"coach_id": max.ID}).DecodeJSON(t, &elenaLink)
+	c1 := assertAllParity("links-started")
+	if c1["client(amir)"] == "" || c1["coach(sara)"] == "" || c1["assistant(helper)"] == "" || c1["supervisor(omid)"] == "" {
+		t.Fatalf("expected non-empty cursors for linked roles, got %+v", c1)
+	}
+	if c1["unrelated(zara)"] != "" {
+		t.Fatalf("expected empty cursor for unrelated actor, got %q", c1["unrelated(zara)"])
+	}
+
+	// Stage 2: Sara creates 5 sessions on Amir's link -> 5th is hidden (visible=false).
+	var exPage struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	api.DoAs(sara, http.MethodGet, "/v1/exercises?limit=5", nil).DecodeJSON(t, &exPage)
+	exID := exPage.Items[0].ID
+
+	var fifthSessionID string
+	for i := 1; i <= 5; i++ {
+		resp := api.DoAs(sara, http.MethodPost, "/v1/links/"+amirLink.ID+"/sessions", map[string]any{
+			"title": "Session",
+			"exercises": []map[string]any{
+				{"exercise_id": exID, "target_sets": 3, "target_reps": "8"},
+			},
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create session %d: %d (%s)", i, resp.StatusCode, string(resp.Body))
+		}
+		var created struct {
+			ID string `json:"id"`
+		}
+		resp.DecodeJSON(t, &created)
+		fifthSessionID = created.ID
+	}
+	c2 := assertAllParity("hidden-session-created")
+	if c2["client(amir)"] == c2["coach(sara)"] {
+		t.Fatalf("client cursor should stop before 5th hidden session.created, but matched coach cursor %q", c2["client(amir)"])
+	}
+	if c2["assistant(helper)"] != c2["coach(sara)"] {
+		t.Fatalf("assistant cursor %q should match coach cursor %q", c2["assistant(helper)"], c2["coach(sara)"])
+	}
+
+	// Stage 3: Sara edits the hidden 5th session (session.updated with visible_to_client=false).
+	if resp := api.DoAs(sara, http.MethodPatch, "/v1/sessions/"+fifthSessionID, map[string]any{"title": "Session 5 Edited"}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch hidden session: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	c3 := assertAllParity("hidden-session-updated")
+	if c3["client(amir)"] != c2["client(amir)"] {
+		t.Fatalf("client cursor should not advance on hidden session.updated: %q -> %q", c2["client(amir)"], c3["client(amir)"])
+	}
+
+	// Stage 4: Assistant creates a draft (draft.created -> visible to coach & assistant, hidden from client).
+	if resp := api.DoAs(helper, http.MethodPost, "/v1/links/"+amirLink.ID+"/messages", map[string]any{"body": "Draft note"}); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("assistant draft message: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	c4 := assertAllParity("assistant-draft-created")
+	if c4["client(amir)"] != c3["client(amir)"] {
+		t.Fatalf("client cursor should not advance on draft.created: %q -> %q", c3["client(amir)"], c4["client(amir)"])
+	}
+	if c4["coach(sara)"] == c3["coach(sara)"] || c4["assistant(helper)"] != c4["coach(sara)"] {
+		t.Fatalf("coach & assistant cursors should both advance on draft.created: prev=%q coach=%q assistant=%q",
+			c3["coach(sara)"], c4["coach(sara)"], c4["assistant(helper)"])
+	}
+
+	// Stage 5: Elena requests a meeting on AI coach Max's link -> emits escalation.opened assigned to supervisor Omid
+	// (hidden from Elena, visible to Max & supervisor Omid).
+	if resp := api.DoAs(elena, http.MethodPost, "/v1/links/"+elenaLink.ID+"/meetings", map[string]any{"note": "Check form"}); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("elena request meeting: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	c5 := assertAllParity("meeting-escalation-for-supervisor")
+	if c5["client(elena)"] == c5["supervisor(omid)"] {
+		t.Fatalf("client elena cursor should not match supervisor cursor after escalation.opened: %q", c5["client(elena)"])
+	}
+	if c5["unrelated(zara)"] != "" {
+		t.Fatalf("unrelated actor cursor must stay empty, got %q", c5["unrelated(zara)"])
+	}
+
+	// Stage 6: Sara posts a direct visible message -> Amir's cursor advances to match Sara's.
+	if resp := api.DoAs(sara, http.MethodPost, "/v1/links/"+amirLink.ID+"/messages", map[string]any{"body": "Great work!"}); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("sara post message: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	c6 := assertAllParity("visible-message-posted")
+	if c6["client(amir)"] != c6["coach(sara)"] {
+		t.Fatalf("expected client and coach cursors to converge on visible message.posted: client=%q coach=%q",
+			c6["client(amir)"], c6["coach(sara)"])
+	}
+}

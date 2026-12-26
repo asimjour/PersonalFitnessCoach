@@ -13,7 +13,7 @@ These rules are binding. Each has an id (for example **R-Q3**) so tests and code
 - **R-R2** Admins promote humans to coach or admin, create agents, issue and revoke keys, set supervisors and link assistants. Only admins can do these.
 - **R-R3** An agent becomes an **AI coach** when given the coach role. It must have a supervisor (a human coach or admin) before it can be listed or take clients.
 - **R-R4** An agent becomes an **AI assistant** when linked to a human coach with `assistant_links`. An agent can be an AI coach or an assistant, not both.
-- **R-R5** Human emails listed in `SPOTTER_ADMIN_EMAILS` (comma-separated, case-insensitive) are granted the `admin` role on sign-in (both on first sign-in and for existing human accounts). Removing an email from the list does not demote an existing admin.
+- **R-R5** Human emails listed in `SPOTTER_ADMIN_EMAILS` (comma-separated, case-insensitive) are granted the `admin` role on sign-in (both on first sign-in and for existing human accounts) **only when the email is verified** (`email_verified: true` in Firebase ID tokens; dev tokens count as verified). Removing an email from the list does not demote an existing admin.
 
 ## 4.3 Access (implemented once in `internal/access`)
 For an actor and a coaching link, the **relation** is the first that matches:

@@ -25,10 +25,23 @@ function resolveAuthMode(): AuthMode {
   return resolved;
 }
 
+function resolveEnableTestHooks(): boolean {
+  const mode = import.meta.env.MODE;
+  const raw = import.meta.env.VITE_ENABLE_TEST_HOOKS;
+  const requested = raw === "1" || raw === "true";
+
+  if (import.meta.env.PROD && mode !== "test") {
+    if (requested) {
+      throw new Error("WT-2 violation: VITE_ENABLE_TEST_HOOKS is forbidden in production builds.");
+    }
+    return false;
+  }
+  return mode === "test" || requested;
+}
+
 export const appConfig: AppConfig = {
   authMode: resolveAuthMode(),
-  enableTestHooks:
-    import.meta.env.MODE === "test" || import.meta.env.VITE_ENABLE_TEST_HOOKS === "1",
+  enableTestHooks: resolveEnableTestHooks(),
   firebase: {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? "",
     authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? "",
