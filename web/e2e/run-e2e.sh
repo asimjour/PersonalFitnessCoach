@@ -49,12 +49,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "==> Building Go API and E2E DB helper..."
+echo "==> Building Go API, E2E DB helper, and stubagent..."
 mkdir -p "${ROOT_DIR}/server/bin"
 (
   cd "${ROOT_DIR}/server"
   go build -o ./bin/spotter-api ./cmd/api
   go build -o ./bin/e2edb ./cmd/e2edb
+  go build -o ./bin/stubagent ./cmd/stubagent
 )
 
 echo "==> Creating fresh E2E database ${DB_NAME}..."

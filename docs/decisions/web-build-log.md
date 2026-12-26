@@ -66,4 +66,14 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Follows W-E3 (no server read receipts), §10.3 (no external date library), and W-1/WT-2 (server clock).
 - **Files touched:** `web/src/components/ChatThread.tsx`, `web/src/coach/CoachMeetingsTab.tsx`, `web/src/lib/format.ts`.
 
+---
+
+## W5 — Coach desk (briefing, drafts, escalations, supervision)
+
+### D-W5-1: Running the Go `stubagent --once` binary from Playwright journeys J-6 and J-7
+- **Question:** `11-web-milestones.md` W5 specifies running the stub agent with one poll-and-react step per test step in J-6 and J-7. How should Playwright invoke it cleanly without sleeps or a long-lived background agent?
+- **Decision:** Build `server/bin/stubagent` alongside `spotter-api` and `e2edb` in `web/e2e/run-e2e.sh`, and invoke `stubagent --api <E2E_API_URL> --key <agent_key> --once` synchronously via `execFileSync` at the exact points in J-6 (assistant) and J-7 (AI coach).
+- **Why:** Deterministic, zero sleeps (WT-2), exercises the real Go stub agent binary over HTTP against the live E2E server.
+- **Files touched:** `web/e2e/run-e2e.sh`, `web/e2e/j5-j8-coach-desk.spec.ts`.
+
 
