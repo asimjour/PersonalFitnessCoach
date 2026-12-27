@@ -96,4 +96,31 @@ func TestGCS_SignedUploadAndDownload_PreservesStoredContentType_R_V1(t *testing.
 			}
 		})
 	}
+
+	// R-IM1 / R-IM3: single-PUT upload and hourly-cached GET URLs.
+	t.Run("image_single_put_and_hourly_cached_get", func(t *testing.T) {
+		up, err := store.SignedSinglePutURL(ctx, "images/incoming/img-1", "image/jpeg", 2048, now)
+		if err != nil {
+			t.Fatalf("SignedSinglePutURL: %v", err)
+		}
+		if up.Method != http.MethodPut || up.Headers["Content-Type"] != "image/jpeg" {
+			t.Fatalf("unexpected single put upload: %+v", up)
+		}
+
+		t1 := time.Date(2026, 5, 10, 14, 5, 0, 0, time.UTC)
+		t2 := time.Date(2026, 5, 10, 14, 55, 0, 0, time.UTC)
+		start1, exp1 := t1.Truncate(time.Hour), t1.Truncate(time.Hour).Add(2*time.Hour)
+		start2, exp2 := t2.Truncate(time.Hour), t2.Truncate(time.Hour).Add(2*time.Hour)
+		dl1, err := store.SignedDownloadURLWithWindow(ctx, "images/img-1.jpg", "image/jpeg", start1, exp1)
+		if err != nil {
+			t.Fatalf("SignedDownloadURLWithWindow 1: %v", err)
+		}
+		dl2, err := store.SignedDownloadURLWithWindow(ctx, "images/img-1.jpg", "image/jpeg", start2, exp2)
+		if err != nil {
+			t.Fatalf("SignedDownloadURLWithWindow 2: %v", err)
+		}
+		if dl1.URL != dl2.URL {
+			t.Fatalf("R-IM3: expected byte-identical GCS signed URLs within same hour:\n1: %s\n2: %s", dl1.URL, dl2.URL)
+		}
+	})
 }

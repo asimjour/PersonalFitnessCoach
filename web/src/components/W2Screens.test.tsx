@@ -38,7 +38,16 @@ const sampleSession: components["schemas"]["Session"] = {
   exercises: [
     {
       id: "77777777-7777-4777-8777-777777777777",
-      exercise: { id: EX_ID, name: "Back Squat" },
+      exercise: {
+        id: EX_ID,
+        name: "Back Squat",
+        muscle_group: "quads",
+        image_url: "/exercise-images/back-squat.jpg",
+        image_author: "Workout Guru",
+        image_license: "CC-BY-SA 4",
+        image_license_url: "https://creativecommons.org/licenses/by-sa/4.0/deed.en",
+        image_source_url: "https://wger.de/en/exercise/1801/view/",
+      },
       position: 1,
       target_sets: 3,
       target_reps: "5",
@@ -96,7 +105,16 @@ function renderAt(path: string) {
   );
 }
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(async () => {
+  server.listen({ onUnhandledRequest: "error" });
+  await Promise.all([
+    import("../member/MemberShell"),
+    import("../member/MemberTodayPage"),
+    import("../member/CheckInPage"),
+    import("../coach/CoachShell"),
+    import("../coach/CoachClientDetailPage"),
+  ]);
+}, 30_000);
 afterEach(() => {
   server.resetHandlers();
   clearDevToken();
@@ -121,6 +139,27 @@ describe("W2 Member & Coach screens", () => {
           sessions: [sampleSession],
           next_reveal_at: "2026-05-02T12:00:00Z",
         } satisfies components["schemas"]["MySessionsResponse"]),
+      ),
+      http.get(`${BASE}/v1/links/${LINK_ID}/profile`, () =>
+        HttpResponse.json({
+          version: 1,
+          about: "",
+          experience_level: "",
+          training_focus: [],
+          injury_areas: [],
+          days_per_week: null,
+          session_minutes: null,
+          current_routine: "",
+          goals: "",
+          injuries: "",
+          equipment: "",
+          schedule: "",
+          preferences: "",
+          summary: "",
+          missing_fields: [],
+          provenance: humanProv,
+          created_at: "2026-05-01T12:00:00Z",
+        } satisfies components["schemas"]["ProfileVersion"]),
       ),
     );
 
@@ -233,7 +272,7 @@ describe("W2 Member & Coach screens", () => {
     );
 
     renderAt(`/coach/clients/${LINK_ID}`);
-    expect(await screen.findByText("#1 Squat Day")).toBeInTheDocument();
+    expect(await screen.findByText("#1 Squat Day", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("visible")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit Squat Day" }));

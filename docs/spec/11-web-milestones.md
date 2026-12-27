@@ -182,3 +182,46 @@ Build in this order, after the server milestones each one depends on (table belo
 - **J-10b** Coach sees the client brief on the Profile tab and inside the collapsible Session editor side panel (with injury areas at the top), and writes a session from it.
 - **J-10c** Member cannot write `summary` (403); invalid option values or out-of-range numbers return 400.
 - Component tests cover every step of the guided flow and the coach brief/panel.
+
+---
+
+## W9. Photos and coach profiles
+**Server first**
+- Image upload pipeline (`POST /v1/images`, `POST /v1/images/{id}/complete`, R-IM1 to R-IM3): single-PUT to `images/incoming/<id>`, decode JPEG/PNG/WebP (reject fake, SVG, >10 MB, >6000×6000), resize (1024 px photo / 800 px exercise) and re-encode JPEG quality 85 stripping EXIF/GPS, write `images/<id>.jpg`, delete incoming, hourly-cached signed GET URLs.
+- Bucket lifecycle in `infra/setup.sh` scoped to `matchesPrefix: ["videos/"]` (owner re-run required); test verifying 180-day video retention (R-V7) never touches `images/`.
+- `actors.photo_image_id` and `actors.photo_custom`: fix sign-in upsert (R-A3) so Firebase only updates `photo_url` while `photo_custom` is false; `PUT/DELETE /v1/me/photo`; `PUT /v1/admin/actors/{id}/photo`; resolve custom photo URLs everywhere `photo_url` is returned (R-IM4).
+- `GET /v1/coaches/{id}` returning `CoachProfileDetail` (R-M6, 404 for unlisted non-current coaches).
+
+**Web (W-PH1 to W-PH3)**
+- Shared `Avatar` component used everywhere a person appears.
+- Coach profile page (`/app/coaches/:coachId`) linked from Choose a coach and Me → My coach; coach photo shown on invitation page.
+- Browser square-crop photo uploader + preview + "Use my Google photo" on Coach Profile and Member Me; AI coach photo uploader on Admin page.
+
+**Done when**
+- **J-11** Coach uploads a photo; member sees it on coach card, coach profile page, and chat; coach signing in again does not replace it with the Google photo.
+- **J-11b** Member opens their coach's profile from Me; an unlisted coach that isn't theirs returns 404.
+- **J-11c** Fake image, `.svg`, and 20 MB file are refused (400), and a phone JPEG with EXIF metadata comes back stripped of EXIF.
+- API tests for every new rule (`R-IM1` to `R-IM4`, `R-A3`, `R-M6`, `R-V7`).
+
+---
+
+## W10. Exercise images
+**Import & assets (one-off tool, committed)**
+- `server/cmd/exerciseimages` (standalone CLI, not part of `cmd/api`): queries wger (`https://wger.de/api/v2/`), filters strictly to CC0, CC BY, or CC BY-SA licences, matches the 60 shared exercises from `00003_seed_exercises.sql`, writes `docs/exercise-images/mapping.csv` (name, wger id, image URL, licence, author, source, confidence, status), reviews low-confidence matches, downloads accepted images, resizes to 800 px longest side as JPEG, and commits them to `web/public/exercise-images/<slug>.jpg`.
+- Original per-`muscle_group` SVG pictograms committed to `web/public/exercise-pictograms/<muscle_group>.svg` for any exercise without an image.
+
+**Server first**
+- Migration adding `image_path`, `image_image_id`, `image_author`, `image_license`, `image_license_url`, `image_source_url` to `exercises` and populating the matched shared exercises (R-EX1).
+- `PATCH /v1/exercises/{id} {image_id}` allowing the owning coach (own exercises) or admin (shared or own exercises) to attach a ready `exercise_image` (R-EX2).
+- `Exercise` and `PlanExercise.exercise` return `muscle_group`, resolved `image_url`, and all four credit fields (R-EX3).
+
+**Web (W-EX1 to W-EX3)**
+- Shared `ExerciseImage` thumbnail + lightbox modal with credit line `"Photo: <author>, <licence> (link), via wger (link)"`.
+- Thumbnails in Exercise library, Session editor picker, Session cards, Workout logger (larger), and History.
+- Credits page (`/app/credits`, `/coach/credits`) linked from Me and the coach sidebar.
+- "Add image" uploader (`purpose: "exercise_image"`) on coach's own exercises.
+
+**Done when**
+- **J-12** Member sees exercise images in a session and the workout logger and opens the credit lightbox.
+- **J-12b** Coach adds an image to their own exercise and sees it; attempting to change a shared exercise returns 403.
+- Server test verifies every shared exercise with an image has all five credit fields (`image_path`, `image_author`, `image_license`, `image_license_url`, `image_source_url`) populated.

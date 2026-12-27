@@ -191,7 +191,7 @@ func (q *Queries) ListBriefingLinksForActor(ctx context.Context, actorID pgtype.
 }
 
 const listHumanCoachesAndSupervisors = `-- name: ListHumanCoachesAndSupervisors :many
-SELECT DISTINCT a.id, a.kind, a.role, a.display_name, a.display_name_custom, a.email, a.photo_url, a.firebase_uid, a.unit_pref, a.timezone, a.last_active_at, a.created_at, a.updated_at, a.last_briefing_date
+SELECT DISTINCT a.id, a.kind, a.role, a.display_name, a.display_name_custom, a.email, a.photo_url, a.firebase_uid, a.unit_pref, a.timezone, a.last_active_at, a.created_at, a.updated_at, a.last_briefing_date, a.photo_image_id, a.photo_custom
 FROM actors a
 LEFT JOIN coach_profiles cp ON cp.supervisor_id = a.id
 WHERE a.kind = 'human'
@@ -223,6 +223,8 @@ func (q *Queries) ListHumanCoachesAndSupervisors(ctx context.Context) ([]Actor, 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastBriefingDate,
+			&i.PhotoImageID,
+			&i.PhotoCustom,
 		); err != nil {
 			return nil, err
 		}

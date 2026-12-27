@@ -1,6 +1,9 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useBriefingQuery, type BriefingItem } from "../api/queries/briefing";
+import { useClientsQuery } from "../api/queries/clients";
 import { useAuth } from "../auth/AuthProvider";
+import { Avatar } from "../components/Avatar";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
 import { formatDateTime } from "../lib/format";
@@ -39,6 +42,15 @@ export function CoachTodayPage() {
   const { me } = useAuth();
   const timezone = me?.actor.timezone ?? "UTC";
   const briefingQuery = useBriefingQuery();
+  const clientsQuery = useClientsQuery();
+
+  const clientByLinkId = useMemo(() => {
+    const map = new Map<string, { id: string; photoUrl: string }>();
+    for (const c of clientsQuery.data?.items ?? []) {
+      map.set(c.link_id, { id: c.client.id, photoUrl: c.client.photo_url });
+    }
+    return map;
+  }, [clientsQuery.data]);
 
   const items = briefingQuery.data?.items ?? [];
   const eventCounts = Object.entries(briefingQuery.data?.event_counts ?? {});
@@ -101,6 +113,12 @@ export function CoachTodayPage() {
                 <article className={ui.card} data-briefing-kind={item.kind}>
                   <div className={ui.rowBetween}>
                     <div className={ui.row}>
+                      <Avatar
+                        id={clientByLinkId.get(item.link_id)?.id ?? item.link_id}
+                        name={item.client_name || "Client"}
+                        photoUrl={clientByLinkId.get(item.link_id)?.photoUrl}
+                        size="sm"
+                      />
                       <span className={`${ui.badge} ${meta.badgeClass}`}>{meta.label}</span>
                       <strong>{item.client_name || "Client"}</strong>
                     </div>

@@ -5,6 +5,7 @@ import { useMySessionsQuery } from "../api/queries/sessions";
 import { useServerTimeQuery } from "../api/queries/time";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
+import { ExerciseImage } from "../components/ExerciseImage";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { formatRelativeTime } from "../lib/format";
 import { isSessionUpdatedByCoach } from "../lib/storage";
@@ -105,6 +106,24 @@ export function MemberTodayPage() {
                     Open
                   </Link>
                 </div>
+
+                {session.exercises.length > 0 && (
+                  <div className={ui.row} style={{ flexWrap: "wrap" }}>
+                    {session.exercises.slice(0, 4).map((pe) => (
+                      <ExerciseImage
+                        key={pe.id}
+                        name={pe.exercise.name}
+                        muscleGroup={pe.exercise.muscle_group}
+                        imageUrl={pe.exercise.image_url}
+                        imageAuthor={pe.exercise.image_author}
+                        imageLicense={pe.exercise.image_license}
+                        imageLicenseUrl={pe.exercise.image_license_url}
+                        imageSourceUrl={pe.exercise.image_source_url}
+                        size="sm"
+                      />
+                    ))}
+                  </div>
+                )}
 
                 {session.notes && <p style={{ margin: 0 }}>{session.notes}</p>}
                 <ProvenanceBadge provenance={session.provenance} />

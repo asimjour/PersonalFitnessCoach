@@ -90,6 +90,58 @@ export interface paths {
         patch: operations["patchMe"];
         trace?: never;
     };
+    "/v1/me/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set current human actor's custom profile photo (R-IM4) */
+        put: operations["putMyPhoto"];
+        post?: never;
+        /** Clear custom profile photo and revert to Firebase/Google photo (R-IM4) */
+        delete: operations["deleteMyPhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a pending image upload and return a signed single-PUT URL (R-IM1) */
+        post: operations["createImageUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/images/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify, decode, resize, strip EXIF, and publish an uploaded image (R-IM2) */
+        post: operations["completeImageUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/devices": {
         parameters: {
             query?: never;
@@ -243,6 +295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/actors/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set an AI coach's custom photo (admin only, R-IM4) */
+        put: operations["adminSetActorPhoto"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/actors": {
         parameters: {
             query?: never;
@@ -269,6 +338,23 @@ export interface paths {
         };
         /** List coaches available for new clients */
         get: operations["listCoaches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/coaches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a coach's full profile (R-M6) */
+        get: operations["getCoachProfile"];
         put?: never;
         post?: never;
         delete?: never;
@@ -413,6 +499,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/exercises/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Attach a ready exercise_image to an exercise (owner coach for own exercises, admin for shared) (R-EX2) */
+        patch: operations["patchExercise"];
         trace?: never;
     };
     "/v1/events": {
@@ -1134,6 +1237,49 @@ export interface components {
             items: components["schemas"]["AdminActor"][];
             next_cursor: string | null;
         };
+        CoachProfileDetail: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "human" | "agent";
+            display_name: string;
+            photo_url: string;
+            bio: string;
+            specialties: string[];
+            active_clients: number;
+            max_clients: number;
+            supervisor_name: string | null;
+        };
+        SetPhotoRequest: {
+            /** Format: uuid */
+            image_id: string;
+        };
+        CreateImageRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            purpose: "actor_photo" | "exercise_image";
+            /** @enum {string} */
+            content_type: "image/jpeg" | "image/png" | "image/webp";
+            size_bytes: number;
+        };
+        ImageView: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            purpose: "actor_photo" | "exercise_image";
+            /** @enum {string} */
+            status: "pending" | "ready" | "failed";
+            width: number;
+            height: number;
+            url: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateImageResponse: {
+            image: components["schemas"]["ImageView"];
+            upload: components["schemas"]["SignedUpload"];
+        };
         CoachCard: {
             /** Format: uuid */
             id: string;
@@ -1211,6 +1357,11 @@ export interface components {
             equipment: string;
             /** Format: uuid */
             owner_coach_id: string | null;
+            image_url: string;
+            image_author: string;
+            image_license: string;
+            image_license_url: string;
+            image_source_url: string;
             /** Format: date-time */
             created_at: string;
         };
@@ -1273,6 +1424,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            muscle_group: string;
+            image_url: string;
+            image_author: string;
+            image_license: string;
+            image_license_url: string;
+            image_source_url: string;
         };
         PlanExercise: {
             /** Format: uuid */
@@ -1945,6 +2102,117 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    putMyPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPhotoRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated actor details with resolved custom photo_url */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteMyPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated actor details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createImageUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateImageRequest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent repeat returning existing upload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateImageResponse"];
+                };
+            };
+            /** @description Image upload created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateImageResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    completeImageUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image processed and ready */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageView"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     postDevice: {
         parameters: {
             query?: never;
@@ -2211,6 +2479,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    adminSetActorPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPhotoRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated AI coach actor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Actor"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     adminListActors: {
         parameters: {
             query?: {
@@ -2262,6 +2560,30 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getCoachProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coach profile details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoachProfileDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     postMeCoach: {
@@ -2536,6 +2858,39 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    patchExercise: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    image_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated exercise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Exercise"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listEvents: {

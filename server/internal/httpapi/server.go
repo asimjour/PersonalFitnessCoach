@@ -19,6 +19,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/exercises"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/logging"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/matching"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/meetings"
@@ -116,15 +117,26 @@ func NewRouter(deps Dependencies) http.Handler {
 	draftsSvc.RegisterPublisher(db.DraftKindMessage, messagesSvc.PublishMessageDraftTx)
 	draftsSvc.RegisterPublisher(db.DraftKindVideoComment, videosSvc.PublishCommentDraftTx)
 
+	actorsSvc := actors.NewService(deps.Pool, clk, deps.ControllableClock)
+	actorsSvc.SetStore(store)
+	matchingSvc := matching.NewService(deps.Pool, clk, publicURL, dispatcher)
+	matchingSvc.SetStore(store)
+	exercisesSvc := exercises.NewService(deps.Pool, clk)
+	exercisesSvc.SetStore(store)
+	plansSvc.SetStore(store)
+	loggingSvc.SetStore(store)
+	imagesSvc := images.NewService(deps.Pool, clk, store)
+
 	h := &handlers{
 		pinger:      pinger,
 		clock:       clk,
 		logger:      logger,
 		version:     version,
-		actors:      actors.NewService(deps.Pool, clk, deps.ControllableClock),
-		matching:    matching.NewService(deps.Pool, clk, publicURL, dispatcher),
-		exercises:   exercises.NewService(deps.Pool, clk),
+		actors:      actorsSvc,
+		matching:    matchingSvc,
+		exercises:   exercisesSvc,
 		events:      events.NewService(deps.Pool),
+		images:      imagesSvc,
 		plans:       plansSvc,
 		logging:     loggingSvc,
 		profile:     profileSvc,
@@ -164,6 +176,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Me & devices
 		r.Get("/me", h.getMe)
 		r.Patch("/me", h.patchMe)
+		r.Put("/me/photo", h.putMyPhoto)
+		r.Delete("/me/photo", h.deleteMyPhoto)
 		r.Post("/me/coach", h.postMeCoach)
 		r.Get("/me/sessions", h.getMySessions)
 		r.Post("/devices", h.postDevice)
@@ -177,6 +191,7 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Post("/agents/{id}/keys", h.adminIssueKey)
 			r.Delete("/keys/{key_id}", h.adminRevokeKey)
 			r.Post("/actors/{id}/role", h.adminSetRole)
+			r.Put("/actors/{id}/photo", h.adminSetActorPhoto)
 			r.Put("/coaches/{id}/supervisor", h.adminSetSupervisor)
 			r.Post("/assistants", h.adminLinkAssistant)
 			r.Delete("/assistants/{assistant_id}/{coach_id}", h.adminUnlinkAssistant)
@@ -185,6 +200,7 @@ func NewRouter(deps Dependencies) http.Handler {
 
 		// Coaches, matching, invitations & links
 		r.Get("/coaches", h.listCoaches)
+		r.Get("/coaches/{id}", h.getCoachProfile)
 		r.Patch("/coach/profile", h.patchCoachProfile)
 		r.Get("/coach/briefing", h.getCoachBriefing)
 		r.Get("/clients", h.listClients)
@@ -197,6 +213,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Exercises
 		r.Get("/exercises", h.listExercises)
 		r.Post("/exercises", h.createExercise)
+		r.Patch("/exercises/{id}", h.patchExercise)
 
 		// Event feed
 		r.Get("/events", h.listEvents)
@@ -234,6 +251,10 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/escalations", h.listEscalations)
 		r.Patch("/escalations/{id}", h.updateEscalation)
 
+		// Images
+		r.Post("/images", h.createImageUpload)
+		r.Post("/images/{id}/complete", h.completeImageUpload)
+
 		// Videos & feedback threads
 		r.Post("/videos", h.createVideoUpload)
 		r.Post("/videos/{id}/complete", h.completeVideoUpload)
@@ -267,6 +288,7 @@ type handlers struct {
 	matching    *matching.Service
 	exercises   *exercises.Service
 	events      *events.Service
+	images      *images.Service
 	plans       *plans.Service
 	logging     *logging.Service
 	profile     *profile.Service

@@ -206,6 +206,11 @@ describe("W1 Coach screens: Profile, Invitations, Clients, Exercises", () => {
         muscle_group: "legs",
         equipment: "barbell",
         owner_coach_id: null,
+        image_url: "/exercise-images/back-squat.jpg",
+        image_author: "Workout Guru",
+        image_license: "CC-BY-SA 4",
+        image_license_url: "https://creativecommons.org/licenses/by-sa/4.0/deed.en",
+        image_source_url: "https://wger.de/en/exercise/1801/view/",
         created_at: "2026-05-01T00:00:00Z",
       },
     ];
@@ -230,6 +235,11 @@ describe("W1 Coach screens: Profile, Invitations, Clients, Exercises", () => {
           muscle_group: body.muscle_group ?? "",
           equipment: body.equipment ?? "",
           owner_coach_id: coachMe.actor.id,
+          image_url: "",
+          image_author: "",
+          image_license: "",
+          image_license_url: "",
+          image_source_url: "",
           created_at: "2026-05-02T00:00:00Z",
         };
         list.push(created);

@@ -1,14 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { useUpdateCoachProfileMutation } from "../api/queries/coaches";
+import { useDeleteMyPhotoMutation, usePutMyPhotoMutation } from "../api/queries/images";
 import { useUpdateMeMutation } from "../api/queries/me";
+import { Avatar } from "../components/Avatar";
 import { ErrorView } from "../components/ErrorView";
+import { PhotoUploader } from "../components/PhotoUploader";
 import ui from "../styles/ui.module.css";
 
 export function CoachProfilePage() {
   const { me } = useAuth();
   const updateMe = useUpdateMeMutation();
   const updateProfile = useUpdateCoachProfileMutation();
+  const putPhoto = usePutMyPhotoMutation();
+  const deletePhoto = useDeleteMyPhotoMutation();
 
   const [displayName, setDisplayName] = useState(me?.actor.display_name ?? "");
   const [unitPref, setUnitPref] = useState<"kg" | "lb">(me?.actor.unit_pref ?? "kg");
@@ -69,6 +74,37 @@ export function CoachProfilePage() {
   return (
     <div className={ui.stack}>
       <h1 className={ui.pageTitle}>Coach profile</h1>
+
+      {me && (
+        <section className={ui.card} aria-labelledby="coach-photo-heading">
+          <div className={ui.row}>
+            <Avatar
+              id={me.actor.id}
+              name={me.actor.display_name || me.actor.email}
+              photoUrl={me.actor.photo_url}
+              size="lg"
+            />
+            <div>
+              <h2 id="coach-photo-heading" className={ui.sectionTitle}>
+                Coach photo
+              </h2>
+              <p className={ui.muted} style={{ margin: 0 }}>
+                Shown to members on coach cards, your profile page, and in chat.
+              </p>
+            </div>
+          </div>
+          <PhotoUploader
+            label="Coach photo file"
+            onUploaded={async (imageId) => {
+              await putPhoto.mutateAsync(imageId);
+            }}
+            onResetGoogle={async () => {
+              await deletePhoto.mutateAsync();
+            }}
+            resetting={deletePhoto.isPending}
+          />
+        </section>
+      )}
 
       <form className={ui.card} onSubmit={(e) => void handleSubmit(e)}>
         <div className={ui.grid2}>

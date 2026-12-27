@@ -273,6 +273,91 @@ func (ns NullEscalationStatus) Value() (driver.Value, error) {
 	return string(ns.EscalationStatus), nil
 }
 
+type ImagePurpose string
+
+const (
+	ImagePurposeActorPhoto    ImagePurpose = "actor_photo"
+	ImagePurposeExerciseImage ImagePurpose = "exercise_image"
+)
+
+func (e *ImagePurpose) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ImagePurpose(s)
+	case string:
+		*e = ImagePurpose(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ImagePurpose: %T", src)
+	}
+	return nil
+}
+
+type NullImagePurpose struct {
+	ImagePurpose ImagePurpose
+	Valid        bool // Valid is true if ImagePurpose is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullImagePurpose) Scan(value interface{}) error {
+	if value == nil {
+		ns.ImagePurpose, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ImagePurpose.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullImagePurpose) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ImagePurpose), nil
+}
+
+type ImageStatus string
+
+const (
+	ImageStatusPending ImageStatus = "pending"
+	ImageStatusReady   ImageStatus = "ready"
+	ImageStatusFailed  ImageStatus = "failed"
+)
+
+func (e *ImageStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ImageStatus(s)
+	case string:
+		*e = ImageStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ImageStatus: %T", src)
+	}
+	return nil
+}
+
+type NullImageStatus struct {
+	ImageStatus ImageStatus
+	Valid       bool // Valid is true if ImageStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullImageStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.ImageStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ImageStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullImageStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ImageStatus), nil
+}
+
 type LinkSource string
 
 const (
@@ -635,6 +720,8 @@ type Actor struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	LastBriefingDate  pgtype.Date
+	PhotoImageID      pgtype.UUID
+	PhotoCustom       bool
 }
 
 type ApiKey struct {
@@ -775,12 +862,33 @@ type Event struct {
 }
 
 type Exercise struct {
+	ID              pgtype.UUID
+	Name            string
+	Description     string
+	MuscleGroup     string
+	Equipment       string
+	OwnerCoachID    pgtype.UUID
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	ImagePath       string
+	ImageImageID    pgtype.UUID
+	ImageAuthor     string
+	ImageLicense    string
+	ImageLicenseUrl string
+	ImageSourceUrl  string
+}
+
+type Image struct {
 	ID           pgtype.UUID
-	Name         string
-	Description  string
-	MuscleGroup  string
-	Equipment    string
-	OwnerCoachID pgtype.UUID
+	OwnerID      pgtype.UUID
+	Purpose      ImagePurpose
+	Status       ImageStatus
+	ContentType  string
+	SizeBytes    int64
+	IncomingPath string
+	StoragePath  string
+	Width        int32
+	Height       int32
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
 }

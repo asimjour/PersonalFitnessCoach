@@ -11,6 +11,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearActorCustomPhoto = `-- name: ClearActorCustomPhoto :one
+UPDATE actors
+SET photo_image_id = NULL,
+    photo_custom   = false,
+    updated_at     = $2
+WHERE id = $1
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+`
+
+type ClearActorCustomPhotoParams struct {
+	ID        pgtype.UUID
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ClearActorCustomPhoto(ctx context.Context, arg ClearActorCustomPhotoParams) (Actor, error) {
+	row := q.db.QueryRow(ctx, clearActorCustomPhoto, arg.ID, arg.UpdatedAt)
+	var i Actor
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Role,
+		&i.DisplayName,
+		&i.DisplayNameCustom,
+		&i.Email,
+		&i.PhotoUrl,
+		&i.FirebaseUid,
+		&i.UnitPref,
+		&i.Timezone,
+		&i.LastActiveAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
+	)
+	return i, err
+}
+
 const createAPIKey = `-- name: CreateAPIKey :one
 INSERT INTO api_keys (actor_id, prefix, key_hash, label, created_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -50,7 +88,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 const createAgentActor = `-- name: CreateAgentActor :one
 INSERT INTO actors (kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, created_at, updated_at)
 VALUES ('agent', $1, $2, true, '', '', NULL, $3, $3)
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
 `
 
 type CreateAgentActorParams struct {
@@ -77,6 +115,8 @@ func (q *Queries) CreateAgentActor(ctx context.Context, arg CreateAgentActorPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }
@@ -117,7 +157,7 @@ func (q *Queries) GetAPIKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 }
 
 const getActorByEmail = `-- name: GetActorByEmail :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE lower(email) = lower($1) ORDER BY created_at ASC LIMIT 1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE lower(email) = lower($1) ORDER BY created_at ASC LIMIT 1
 `
 
 func (q *Queries) GetActorByEmail(ctx context.Context, lower string) (Actor, error) {
@@ -138,12 +178,14 @@ func (q *Queries) GetActorByEmail(ctx context.Context, lower string) (Actor, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }
 
 const getActorByFirebaseUID = `-- name: GetActorByFirebaseUID :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE firebase_uid = $1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE firebase_uid = $1
 `
 
 func (q *Queries) GetActorByFirebaseUID(ctx context.Context, firebaseUid pgtype.Text) (Actor, error) {
@@ -164,12 +206,14 @@ func (q *Queries) GetActorByFirebaseUID(ctx context.Context, firebaseUid pgtype.
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }
 
 const getActorByID = `-- name: GetActorByID :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date FROM actors WHERE id = $1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE id = $1
 `
 
 func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, error) {
@@ -190,6 +234,8 @@ func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }
@@ -230,7 +276,7 @@ func (q *Queries) ListAPIKeysByActorIDs(ctx context.Context, dollar_1 []pgtype.U
 }
 
 const listActors = `-- name: ListActors :many
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
 FROM actors
 WHERE ($2::actor_role IS NULL OR role = $2)
   AND ($3::actor_kind IS NULL OR kind = $3)
@@ -280,6 +326,8 @@ func (q *Queries) ListActors(ctx context.Context, arg ListActorsParams) ([]Actor
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LastBriefingDate,
+			&i.PhotoImageID,
+			&i.PhotoCustom,
 		); err != nil {
 			return nil, err
 		}
@@ -410,6 +458,45 @@ func (q *Queries) RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) (Api
 	return i, err
 }
 
+const setActorCustomPhoto = `-- name: SetActorCustomPhoto :one
+UPDATE actors
+SET photo_image_id = $2,
+    photo_custom   = true,
+    updated_at     = $3
+WHERE id = $1
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+`
+
+type SetActorCustomPhotoParams struct {
+	ID           pgtype.UUID
+	PhotoImageID pgtype.UUID
+	UpdatedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) SetActorCustomPhoto(ctx context.Context, arg SetActorCustomPhotoParams) (Actor, error) {
+	row := q.db.QueryRow(ctx, setActorCustomPhoto, arg.ID, arg.PhotoImageID, arg.UpdatedAt)
+	var i Actor
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Role,
+		&i.DisplayName,
+		&i.DisplayNameCustom,
+		&i.Email,
+		&i.PhotoUrl,
+		&i.FirebaseUid,
+		&i.UnitPref,
+		&i.Timezone,
+		&i.LastActiveAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
+	)
+	return i, err
+}
+
 const touchAPIKeyLastUsed = `-- name: TouchAPIKeyLastUsed :exec
 UPDATE api_keys
 SET last_used_at = $2
@@ -434,7 +521,7 @@ SET display_name        = COALESCE($3, display_name),
     timezone            = COALESCE($5, timezone),
     updated_at          = $2
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
 `
 
 type UpdateActorMeParams struct {
@@ -469,6 +556,8 @@ func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (A
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }
@@ -478,7 +567,7 @@ UPDATE actors
 SET role       = $2,
     updated_at = $3
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
 `
 
 type UpdateActorRoleParams struct {
@@ -505,6 +594,8 @@ func (q *Queries) UpdateActorRole(ctx context.Context, arg UpdateActorRoleParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }
@@ -541,14 +632,18 @@ VALUES ('human', $1, $2, false, $3, $4, $5, $6, $6)
 ON CONFLICT (firebase_uid) DO UPDATE SET
   role         = CASE WHEN EXCLUDED.role = 'admin' THEN 'admin'::actor_role ELSE actors.role END,
   email        = EXCLUDED.email,
-  photo_url    = EXCLUDED.photo_url,
+  photo_url    = CASE
+    WHEN actors.photo_custom THEN actors.photo_url
+    WHEN EXCLUDED.photo_url <> '' THEN EXCLUDED.photo_url
+    ELSE actors.photo_url
+  END,
   display_name = CASE
     WHEN actors.display_name_custom THEN actors.display_name
     WHEN EXCLUDED.display_name <> '' THEN EXCLUDED.display_name
     ELSE actors.display_name
   END,
   updated_at   = EXCLUDED.updated_at
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
 `
 
 type UpsertHumanActorParams struct {
@@ -585,6 +680,8 @@ func (q *Queries) UpsertHumanActor(ctx context.Context, arg UpsertHumanActorPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastBriefingDate,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 	)
 	return i, err
 }

@@ -17,6 +17,9 @@ const MemberTodayPage = lazy(() =>
 const ChooseCoachPage = lazy(() =>
   import("./member/ChooseCoachPage").then((m) => ({ default: m.ChooseCoachPage })),
 );
+const MemberCoachProfilePage = lazy(() =>
+  import("./member/MemberCoachProfilePage").then((m) => ({ default: m.MemberCoachProfilePage })),
+);
 const MemberSessionPage = lazy(() =>
   import("./member/MemberSessionPage").then((m) => ({ default: m.MemberSessionPage })),
 );
@@ -83,6 +86,9 @@ const CoachInvitationsPage = lazy(() =>
   import("./coach/CoachInvitationsPage").then((m) => ({ default: m.CoachInvitationsPage })),
 );
 const AdminPage = lazy(() => import("./admin/AdminPage").then((m) => ({ default: m.AdminPage })));
+const CreditsPage = lazy(() =>
+  import("./components/CreditsPage").then((m) => ({ default: m.CreditsPage })),
+);
 
 function RouteLoadingFallback() {
   return (
@@ -132,6 +138,7 @@ export function AppRoutes() {
         >
           <Route index element={<MemberTodayPage />} />
           <Route path="coaches" element={<ChooseCoachPage />} />
+          <Route path="coaches/:coachId" element={<MemberCoachProfilePage />} />
           <Route path="sessions/:sessionId" element={<MemberSessionPage />} />
           <Route path="sessions/:sessionId/log" element={<WorkoutLoggerPage />} />
           <Route path="check-in/:logId" element={<CheckInPage />} />
@@ -143,6 +150,10 @@ export function AppRoutes() {
           <Route path="chat" element={<MemberChatPage />} />
           <Route path="me" element={<MePage />} />
           <Route path="about-me" element={<MemberAboutMePage />} />
+          <Route
+            path="credits"
+            element={<CreditsPage backTo="/app/me" backLabel="← Back to Me" />}
+          />
         </Route>
 
         <Route
@@ -163,6 +174,10 @@ export function AppRoutes() {
           <Route path="exercises" element={<CoachExercisesPage />} />
           <Route path="profile" element={<CoachProfilePage />} />
           <Route path="invitations" element={<CoachInvitationsPage />} />
+          <Route
+            path="credits"
+            element={<CreditsPage backTo="/coach/exercises" backLabel="← Back to Exercises" />}
+          />
         </Route>
 
         <Route
