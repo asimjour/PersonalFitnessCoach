@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { linksKeys } from "../api/queries/links";
+import type { components } from "../api/schema.d.ts";
 import {
   useCompleteVideoMutation,
   useVideoDownloadQuery,
@@ -6,6 +9,7 @@ import {
   type VideoComment,
   type VideoThread,
 } from "../api/queries/videos";
+import { useOptionalAuth } from "../auth/AuthProvider";
 import { formatDateTime, formatVideoTimestamp } from "../lib/format";
 import { newClientId } from "../lib/ids";
 import {
@@ -14,6 +18,7 @@ import {
   updatePendingClipSessionUri,
 } from "../lib/pendingUploads";
 import { ResumableUploadError, uploadVideoBlob } from "../lib/upload";
+import { Avatar } from "./Avatar";
 import { Empty } from "./Empty";
 import { ErrorView } from "./ErrorView";
 import { ProvenanceBadge } from "./ProvenanceBadge";
@@ -46,6 +51,27 @@ export function VideoPlayer({
   onCloseThread,
   onClipResumed,
 }: VideoPlayerProps) {
+  const me = useOptionalAuth()?.me ?? null;
+  const queryClient = useQueryClient();
+  const cachedLink = queryClient.getQueryData<components["schemas"]["Link"]>(
+    linksKeys.detail(thread.link_id),
+  );
+  const photoByActorId = useMemo(() => {
+    const map = new Map<string, string>();
+    if (me?.actor) {
+      map.set(me.actor.id, me.actor.photo_url);
+    }
+    if (me?.link) {
+      map.set(me.link.coach.id, me.link.coach.photo_url);
+      map.set(me.link.client.id, me.link.client.photo_url);
+    }
+    if (cachedLink) {
+      map.set(cachedLink.coach.id, cachedLink.coach.photo_url);
+      map.set(cachedLink.client.id, cachedLink.client.photo_url);
+    }
+    return map;
+  }, [me, cachedLink]);
+
   const [selectedVideoId, setSelectedVideoId] = useState<string>(thread.videos[0]?.id ?? "");
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [unsupportedPlayback, setUnsupportedPlayback] = useState(false);
@@ -477,6 +503,14 @@ export function VideoPlayer({
                 <article key={comment.id} className={styles.commentCard}>
                   <div className={ui.rowBetween}>
                     <div className={ui.row}>
+                      {comment.provenance.author && (
+                        <Avatar
+                          id={comment.provenance.author.id}
+                          name={comment.provenance.author.display_name}
+                          photoUrl={photoByActorId.get(comment.provenance.author.id)}
+                          size="sm"
+                        />
+                      )}
                       <ProvenanceBadge provenance={comment.provenance} />
                       {comment.timestamp_ms !== null && comment.timestamp_ms !== undefined && (
                         <button

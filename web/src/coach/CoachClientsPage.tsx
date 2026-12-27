@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useClientsQuery } from "../api/queries/clients";
+import { Avatar } from "../components/Avatar";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
 import { formatDateTime } from "../lib/format";
@@ -46,10 +47,20 @@ export function CoachClientsPage() {
               {clientsQuery.data.items.map((item) => (
                 <tr key={item.link_id}>
                   <td>
-                    <Link to={`/coach/clients/${item.link_id}`}>
-                      <strong>{item.client.display_name}</strong>
-                    </Link>
-                    <div className={ui.muted}>{item.client.email}</div>
+                    <div className={ui.row}>
+                      <Avatar
+                        id={item.client.id}
+                        name={item.client.display_name}
+                        photoUrl={item.client.photo_url}
+                        size="sm"
+                      />
+                      <div>
+                        <Link to={`/coach/clients/${item.link_id}`}>
+                          <strong>{item.client.display_name}</strong>
+                        </Link>
+                        <div className={ui.muted}>{item.client.email}</div>
+                      </div>
+                    </div>
                   </td>
                   <td>
                     {item.coach.kind === "agent"
@@ -89,7 +100,10 @@ export function CoachClientsPage() {
                       {item.inactive && (
                         <span className={`${ui.badge} ${ui.badgeDanger}`}>Inactive</span>
                       )}
-                      {!item.low_queue && !item.inactive && (
+                      {item.profile_incomplete && (
+                        <span className={`${ui.badge} ${ui.badgeWarning}`}>Profile incomplete</span>
+                      )}
+                      {!item.low_queue && !item.inactive && !item.profile_incomplete && (
                         <span className={`${ui.badge} ${ui.badgeSuccess}`}>On track</span>
                       )}
                     </div>

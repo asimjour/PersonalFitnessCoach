@@ -14,7 +14,7 @@ import (
 const createExercise = `-- name: CreateExercise :one
 INSERT INTO exercises (name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at
+RETURNING id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at, image_path, image_image_id, image_author, image_license, image_license_url, image_source_url
 `
 
 type CreateExerciseParams struct {
@@ -45,12 +45,18 @@ func (q *Queries) CreateExercise(ctx context.Context, arg CreateExerciseParams) 
 		&i.OwnerCoachID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageImageID,
+		&i.ImageAuthor,
+		&i.ImageLicense,
+		&i.ImageLicenseUrl,
+		&i.ImageSourceUrl,
 	)
 	return i, err
 }
 
 const getExerciseByID = `-- name: GetExerciseByID :one
-SELECT id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at FROM exercises WHERE id = $1
+SELECT id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at, image_path, image_image_id, image_author, image_license, image_license_url, image_source_url FROM exercises WHERE id = $1
 `
 
 func (q *Queries) GetExerciseByID(ctx context.Context, id pgtype.UUID) (Exercise, error) {
@@ -65,12 +71,18 @@ func (q *Queries) GetExerciseByID(ctx context.Context, id pgtype.UUID) (Exercise
 		&i.OwnerCoachID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageImageID,
+		&i.ImageAuthor,
+		&i.ImageLicense,
+		&i.ImageLicenseUrl,
+		&i.ImageSourceUrl,
 	)
 	return i, err
 }
 
 const listExercises = `-- name: ListExercises :many
-SELECT id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at
+SELECT id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at, image_path, image_image_id, image_author, image_license, image_license_url, image_source_url
 FROM exercises
 WHERE (owner_coach_id IS NULL OR owner_coach_id = $2)
   AND (
@@ -119,6 +131,12 @@ func (q *Queries) ListExercises(ctx context.Context, arg ListExercisesParams) ([
 			&i.OwnerCoachID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImagePath,
+			&i.ImageImageID,
+			&i.ImageAuthor,
+			&i.ImageLicense,
+			&i.ImageLicenseUrl,
+			&i.ImageSourceUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -128,4 +146,45 @@ func (q *Queries) ListExercises(ctx context.Context, arg ListExercisesParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const setExerciseCustomImage = `-- name: SetExerciseCustomImage :one
+UPDATE exercises
+SET image_image_id    = $2,
+    image_path        = '',
+    image_author      = '',
+    image_license     = '',
+    image_license_url = '',
+    image_source_url  = '',
+    updated_at        = $3
+WHERE id = $1
+RETURNING id, name, description, muscle_group, equipment, owner_coach_id, created_at, updated_at, image_path, image_image_id, image_author, image_license, image_license_url, image_source_url
+`
+
+type SetExerciseCustomImageParams struct {
+	ID           pgtype.UUID
+	ImageImageID pgtype.UUID
+	UpdatedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) SetExerciseCustomImage(ctx context.Context, arg SetExerciseCustomImageParams) (Exercise, error) {
+	row := q.db.QueryRow(ctx, setExerciseCustomImage, arg.ID, arg.ImageImageID, arg.UpdatedAt)
+	var i Exercise
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.MuscleGroup,
+		&i.Equipment,
+		&i.OwnerCoachID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageImageID,
+		&i.ImageAuthor,
+		&i.ImageLicense,
+		&i.ImageLicenseUrl,
+		&i.ImageSourceUrl,
+	)
+	return i, err
 }

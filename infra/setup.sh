@@ -162,7 +162,10 @@ cat >"${LIFECYCLE_FILE}" <<'EOF'
     "rule": [
       {
         "action": {"type": "Delete"},
-        "condition": {"age": 190}
+        "condition": {
+          "age": 190,
+          "matchesPrefix": ["videos/"]
+        }
       }
     ]
   }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Calves exercise pictogram">
+  <rect width="120" height="120" rx="14" fill="#F1F5F9"/>
+  <path d="M48 22V66L54 88L72 94" stroke="#1E293B" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M68 22V66L74 88L92 94" stroke="#1E293B" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48 54L52 72M68 54L72 72" stroke="#0F766E" stroke-width="8" stroke-linecap="round"/>
+  <rect x="24" y="96" width="72" height="8" rx="3" fill="#CBD5E1"/>
+</svg>

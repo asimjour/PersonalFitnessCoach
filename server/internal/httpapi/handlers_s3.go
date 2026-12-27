@@ -300,6 +300,13 @@ func (h *handlers) getLinkProgress(w http.ResponseWriter, r *http.Request) {
 
 // --- Client Profile ---
 
+func (h *handlers) getProfileOptions(w http.ResponseWriter, r *http.Request) {
+	if _, ok := callerFromRequest(w, r); !ok {
+		return
+	}
+	WriteJSON(w, http.StatusOK, profile.Options())
+}
+
 func (h *handlers) getLinkProfile(w http.ResponseWriter, r *http.Request) {
 	caller, ok := callerFromRequest(w, r)
 	if !ok {
@@ -319,13 +326,20 @@ func (h *handlers) patchLinkProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		BaseVersion *int32  `json:"base_version"`
-		Goals       *string `json:"goals"`
-		Injuries    *string `json:"injuries"`
-		Equipment   *string `json:"equipment"`
-		Schedule    *string `json:"schedule"`
-		Preferences *string `json:"preferences"`
-		Summary     *string `json:"summary"`
+		BaseVersion     *int32                `json:"base_version"`
+		About           *string               `json:"about"`
+		ExperienceLevel *string               `json:"experience_level"`
+		TrainingFocus   *[]string             `json:"training_focus"`
+		InjuryAreas     *[]string             `json:"injury_areas"`
+		DaysPerWeek     profile.OptionalInt32 `json:"days_per_week"`
+		SessionMinutes  profile.OptionalInt32 `json:"session_minutes"`
+		CurrentRoutine  *string               `json:"current_routine"`
+		Goals           *string               `json:"goals"`
+		Injuries        *string               `json:"injuries"`
+		Equipment       *string               `json:"equipment"`
+		Schedule        *string               `json:"schedule"`
+		Preferences     *string               `json:"preferences"`
+		Summary         *string               `json:"summary"`
 	}
 	if err := DecodeJSON(w, r, &req); err != nil {
 		return
@@ -335,14 +349,21 @@ func (h *handlers) patchLinkProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, draft, err := h.profile.PatchProfile(r.Context(), caller, chi.URLParam(r, "link_id"), profile.PatchInput{
-		BaseVersion:    *req.BaseVersion,
-		Goals:          req.Goals,
-		Injuries:       req.Injuries,
-		Equipment:      req.Equipment,
-		Schedule:       req.Schedule,
-		Preferences:    req.Preferences,
-		Summary:        req.Summary,
-		DraftRationale: r.Header.Get(headerDraftRationale),
+		BaseVersion:     *req.BaseVersion,
+		About:           req.About,
+		ExperienceLevel: req.ExperienceLevel,
+		TrainingFocus:   req.TrainingFocus,
+		InjuryAreas:     req.InjuryAreas,
+		DaysPerWeek:     req.DaysPerWeek,
+		SessionMinutes:  req.SessionMinutes,
+		CurrentRoutine:  req.CurrentRoutine,
+		Goals:           req.Goals,
+		Injuries:        req.Injuries,
+		Equipment:       req.Equipment,
+		Schedule:        req.Schedule,
+		Preferences:     req.Preferences,
+		Summary:         req.Summary,
+		DraftRationale:  r.Header.Get(headerDraftRationale),
 	})
 	if err != nil {
 		WriteDomainError(w, r, h.logger, err)

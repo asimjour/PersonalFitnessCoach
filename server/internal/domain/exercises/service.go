@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,12 +15,15 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 // Service manages the shared and coach-owned exercise library.
 type Service struct {
 	pool  *pgxpool.Pool
 	clock clock.Clock
+	store storage.Store
 }
 
 // NewService creates an exercises domain service.
@@ -27,15 +31,25 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock) *Service {
 	return &Service{pool: pool, clock: clk}
 }
 
+// SetStore attaches object storage for signing custom exercise image URLs (R-EX3).
+func (s *Service) SetStore(store storage.Store) {
+	s.store = store
+}
+
 // ExerciseView is the API representation of an exercise.
 type ExerciseView struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Description  string    `json:"description"`
-	MuscleGroup  string    `json:"muscle_group"`
-	Equipment    string    `json:"equipment"`
-	OwnerCoachID *string   `json:"owner_coach_id"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description"`
+	MuscleGroup     string    `json:"muscle_group"`
+	Equipment       string    `json:"equipment"`
+	OwnerCoachID    *string   `json:"owner_coach_id"`
+	ImageURL        string    `json:"image_url"`
+	ImageAuthor     string    `json:"image_author"`
+	ImageLicense    string    `json:"image_license"`
+	ImageLicenseURL string    `json:"image_license_url"`
+	ImageSourceURL  string    `json:"image_source_url"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // ExercisePage is a cursor-paginated list of exercises.
@@ -102,7 +116,7 @@ func (s *Service) List(ctx context.Context, caller db.Actor, query, cursor strin
 
 	items := make([]ExerciseView, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, toExerciseView(r))
+		items = append(items, s.toExerciseView(ctx, r))
 	}
 	return ExercisePage{Items: items, NextCursor: nextCursor}, nil
 }
@@ -133,22 +147,87 @@ func (s *Service) Create(ctx context.Context, caller db.Actor, in CreateInput) (
 		}
 		return ExerciseView{}, fmt.Errorf("create exercise: %w", err)
 	}
-	return toExerciseView(row), nil
+	return s.toExerciseView(ctx, row), nil
 }
 
-func toExerciseView(e db.Exercise) ExerciseView {
+// PatchImage attaches a ready exercise_image to an exercise (R-EX2).
+// Owning coaches may update their own exercises; only admins may update shared exercises.
+func (s *Service) PatchImage(ctx context.Context, caller db.Actor, exerciseID, imageID string) (ExerciseView, error) {
+	exUUID, err := db.ParseUUID(exerciseID)
+	if err != nil {
+		return ExerciseView{}, fmt.Errorf("%w: exercise not found", domain.ErrNotFound)
+	}
+	imgUUID, err := db.ParseUUID(imageID)
+	if err != nil {
+		return ExerciseView{}, domain.ValidationError("image_id", "must be a valid UUID")
+	}
+
+	q := db.New(s.pool)
+	ex, err := q.GetExerciseByID(ctx, exUUID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ExerciseView{}, fmt.Errorf("%w: exercise not found", domain.ErrNotFound)
+		}
+		return ExerciseView{}, fmt.Errorf("get exercise: %w", err)
+	}
+
+	// R-EX2 ownership & admin enforcement.
+	if !ex.OwnerCoachID.Valid {
+		if caller.Role != db.ActorRoleAdmin {
+			return ExerciseView{}, fmt.Errorf("%w: only admins can change images on shared exercises", domain.ErrForbidden)
+		}
+	} else {
+		if caller.Role != db.ActorRoleAdmin && ex.OwnerCoachID != caller.ID {
+			return ExerciseView{}, fmt.Errorf("%w: only the owning coach or an admin can change this exercise image", domain.ErrForbidden)
+		}
+	}
+
+	img, err := q.GetImageByID(ctx, imgUUID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ExerciseView{}, fmt.Errorf("%w: image not found", domain.ErrNotFound)
+		}
+		return ExerciseView{}, fmt.Errorf("get image: %w", err)
+	}
+	if caller.Role != db.ActorRoleAdmin && img.OwnerID != caller.ID {
+		return ExerciseView{}, fmt.Errorf("%w: image not found", domain.ErrNotFound)
+	}
+	if img.Purpose != db.ImagePurposeExerciseImage {
+		return ExerciseView{}, domain.ValidationError("image_id", "image purpose must be exercise_image")
+	}
+	if img.Status != db.ImageStatusReady {
+		return ExerciseView{}, domain.ValidationError("image_id", "image must be ready before attaching")
+	}
+
+	updated, err := q.SetExerciseCustomImage(ctx, db.SetExerciseCustomImageParams{
+		ID:           ex.ID,
+		ImageImageID: img.ID,
+		UpdatedAt:    db.Timestamptz(s.clock.Now()),
+	})
+	if err != nil {
+		return ExerciseView{}, fmt.Errorf("set exercise image: %w", err)
+	}
+	return s.toExerciseView(ctx, updated), nil
+}
+
+func (s *Service) toExerciseView(ctx context.Context, e db.Exercise) ExerciseView {
 	var owner *string
 	if e.OwnerCoachID.Valid {
-		s := db.UUIDString(e.OwnerCoachID)
-		owner = &s
+		str := db.UUIDString(e.OwnerCoachID)
+		owner = &str
 	}
 	return ExerciseView{
-		ID:           db.UUIDString(e.ID),
-		Name:         e.Name,
-		Description:  e.Description,
-		MuscleGroup:  e.MuscleGroup,
-		Equipment:    e.Equipment,
-		OwnerCoachID: owner,
-		CreatedAt:    e.CreatedAt.Time.UTC(),
+		ID:              db.UUIDString(e.ID),
+		Name:            e.Name,
+		Description:     e.Description,
+		MuscleGroup:     e.MuscleGroup,
+		Equipment:       e.Equipment,
+		OwnerCoachID:    owner,
+		ImageURL:        images.ResolveExerciseImageURL(ctx, s.store, s.clock, e.ImageImageID, e.ImagePath),
+		ImageAuthor:     e.ImageAuthor,
+		ImageLicense:    e.ImageLicense,
+		ImageLicenseURL: e.ImageLicenseUrl,
+		ImageSourceURL:  e.ImageSourceUrl,
+		CreatedAt:       e.CreatedAt.Time.UTC(),
 	}
 }

@@ -10,6 +10,7 @@ import {
 import { fetchServerTime } from "../api/queries/time";
 import { useAuth } from "../auth/AuthProvider";
 import { ErrorView } from "../components/ErrorView";
+import { ExerciseImage } from "../components/ExerciseImage";
 import { WeightInput } from "../components/WeightInput";
 import { newClientId } from "../lib/ids";
 import { clearWorkoutDraft, getWorkoutDraft, setWorkoutDraft } from "../lib/storage";
@@ -217,7 +218,25 @@ export function WorkoutLoggerPage() {
 
       {grouped.map(({ planExercise, sets }) => (
         <section key={planExercise.id} className={ui.card}>
-          <strong>{planExercise.exercise.name}</strong>
+          <div className={ui.row}>
+            <ExerciseImage
+              name={planExercise.exercise.name}
+              muscleGroup={planExercise.exercise.muscle_group}
+              imageUrl={planExercise.exercise.image_url}
+              imageAuthor={planExercise.exercise.image_author}
+              imageLicense={planExercise.exercise.image_license}
+              imageLicenseUrl={planExercise.exercise.image_license_url}
+              imageSourceUrl={planExercise.exercise.image_source_url}
+              size="lg"
+            />
+            <div className={ui.stackSm}>
+              <strong>{planExercise.exercise.name}</strong>
+              <p className={ui.muted} style={{ margin: 0 }}>
+                Target: {planExercise.target_sets} × {planExercise.target_reps}
+              </p>
+              {planExercise.notes && <p style={{ margin: 0 }}>{planExercise.notes}</p>}
+            </div>
+          </div>
           <div className={ui.stackSm}>
             {sets.map((s) => (
               <div

@@ -136,6 +136,106 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /v1/me/photo:
+    put:
+      summary: Set current human actor's custom profile photo (R-IM4)
+      operationId: putMyPhoto
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPhotoRequest"
+      responses:
+        "200":
+          description: Updated actor details with resolved custom photo_url
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Clear custom profile photo and revert to Firebase/Google photo (R-IM4)
+      operationId: deleteMyPhoto
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Updated actor details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/images:
+    post:
+      summary: Create a pending image upload and return a signed single-PUT URL (R-IM1)
+      operationId: createImageUpload
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateImageRequest"
+      responses:
+        "201":
+          description: Image upload created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateImageResponse"
+        "200":
+          description: Idempotent repeat returning existing upload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/images/{id}/complete:
+    post:
+      summary: Verify, decode, resize, strip EXIF, and publish an uploaded image (R-IM2)
+      operationId: completeImageUpload
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Image processed and ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageView"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/devices:
     post:
       summary: Register or update a push notification token
@@ -433,6 +533,40 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/admin/actors/{id}/photo:
+    put:
+      summary: Set an AI coach's custom photo (admin only, R-IM4)
+      operationId: adminSetActorPhoto
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPhotoRequest"
+      responses:
+        "200":
+          description: Updated AI coach actor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Actor"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/admin/actors:
     get:
       summary: List actors (admin only)
@@ -495,6 +629,30 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/coaches/{id}:
+    get:
+      summary: Get a coach's full profile (R-M6)
+      operationId: getCoachProfile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Coach profile details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachProfileDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/me/coach:
     post:
       summary: Pick a coach or request auto-assignment
@@ -785,6 +943,46 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/exercises/{id}:
+    patch:
+      summary: Attach a ready exercise_image to an exercise (owner coach for own exercises, admin for shared) (R-EX2)
+      operationId: patchExercise
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [image_id]
+              properties:
+                image_id:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Updated exercise
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exercise"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/events:
     get:
       summary: Read visible committed events in commit-safe (txid, id) order
@@ -1278,6 +1476,21 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/profile/options:
+    get:
+      summary: List server-defined client profile intake options and display labels (R-CP7)
+      operationId: getProfileOptions
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Profile option lists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileOptionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /v1/links/{link_id}/profile:
     get:
       summary: Get latest version of client profile (version 0 if none)
@@ -2431,6 +2644,89 @@ components:
             $ref: "#/components/schemas/AdminActor"
         next_cursor:
           type: ["string", "null"]
+    CoachProfileDetail:
+      type: object
+      additionalProperties: false
+      required: [id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients, supervisor_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        display_name:
+          type: string
+        photo_url:
+          type: string
+        bio:
+          type: string
+        specialties:
+          type: array
+          items:
+            type: string
+        active_clients:
+          type: integer
+        max_clients:
+          type: integer
+        supervisor_name:
+          type: ["string", "null"]
+    SetPhotoRequest:
+      type: object
+      additionalProperties: false
+      required: [image_id]
+      properties:
+        image_id:
+          type: string
+          format: uuid
+    CreateImageRequest:
+      type: object
+      additionalProperties: false
+      required: [id, purpose, content_type, size_bytes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        purpose:
+          type: string
+          enum: [actor_photo, exercise_image]
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+        size_bytes:
+          type: integer
+    ImageView:
+      type: object
+      additionalProperties: false
+      required: [id, purpose, status, width, height, url, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        purpose:
+          type: string
+          enum: [actor_photo, exercise_image]
+        status:
+          type: string
+          enum: [pending, ready, failed]
+        width:
+          type: integer
+        height:
+          type: integer
+        url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    CreateImageResponse:
+      type: object
+      additionalProperties: false
+      required: [image, upload]
+      properties:
+        image:
+          $ref: "#/components/schemas/ImageView"
+        upload:
+          $ref: "#/components/schemas/SignedUpload"
     CoachCard:
       type: object
       additionalProperties: false
@@ -2483,7 +2779,7 @@ components:
     ClientSummary:
       type: object
       additionalProperties: false
-      required: [link_id, client, coach, started_at, last_active_at, visible_count, hidden_count, last_check_in, low_queue, inactive]
+      required: [link_id, client, coach, started_at, last_active_at, visible_count, hidden_count, last_check_in, low_queue, inactive, profile_incomplete]
       properties:
         link_id:
           type: string
@@ -2509,6 +2805,8 @@ components:
         low_queue:
           type: boolean
         inactive:
+          type: boolean
+        profile_incomplete:
           type: boolean
     ClientSummaryPage:
       type: object
@@ -2573,7 +2871,19 @@ components:
     Exercise:
       type: object
       additionalProperties: false
-      required: [id, name, description, muscle_group, equipment, owner_coach_id, created_at]
+      required:
+        - id
+        - name
+        - description
+        - muscle_group
+        - equipment
+        - owner_coach_id
+        - image_url
+        - image_author
+        - image_license
+        - image_license_url
+        - image_source_url
+        - created_at
       properties:
         id:
           type: string
@@ -2589,6 +2899,16 @@ components:
         owner_coach_id:
           type: ["string", "null"]
           format: uuid
+        image_url:
+          type: string
+        image_author:
+          type: string
+        image_license:
+          type: string
+        image_license_url:
+          type: string
+        image_source_url:
+          type: string
         created_at:
           type: string
           format: date-time
@@ -2712,12 +3032,32 @@ components:
     ExerciseRef:
       type: object
       additionalProperties: false
-      required: [id, name]
+      required:
+        - id
+        - name
+        - muscle_group
+        - image_url
+        - image_author
+        - image_license
+        - image_license_url
+        - image_source_url
       properties:
         id:
           type: string
           format: uuid
         name:
+          type: string
+        muscle_group:
+          type: string
+        image_url:
+          type: string
+        image_author:
+          type: string
+        image_license:
+          type: string
+        image_license_url:
+          type: string
+        image_source_url:
           type: string
     PlanExercise:
       type: object
@@ -3086,6 +3426,32 @@ components:
             $ref: "#/components/schemas/DailyProgress"
         records:
           $ref: "#/components/schemas/PersonalRecords"
+    LabeledOption:
+      type: object
+      additionalProperties: false
+      required: [value, label]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+    ProfileOptionsResponse:
+      type: object
+      additionalProperties: false
+      required: [experience_levels, training_focuses, injury_areas]
+      properties:
+        experience_levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabeledOption"
+        training_focuses:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabeledOption"
+        injury_areas:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabeledOption"
     PatchProfileRequest:
       type: object
       additionalProperties: false
@@ -3093,6 +3459,25 @@ components:
       properties:
         base_version:
           type: integer
+        about:
+          type: string
+        experience_level:
+          type: string
+          enum: ["", beginner, intermediate, advanced]
+        training_focus:
+          type: array
+          items:
+            type: string
+        injury_areas:
+          type: array
+          items:
+            type: string
+        days_per_week:
+          type: ["integer", "null"]
+        session_minutes:
+          type: ["integer", "null"]
+        current_routine:
+          type: string
         goals:
           type: string
         injuries:
@@ -3108,10 +3493,46 @@ components:
     ProfileVersion:
       type: object
       additionalProperties: false
-      required: [version, goals, injuries, equipment, schedule, preferences, summary, provenance, created_at]
+      required:
+        - version
+        - about
+        - experience_level
+        - training_focus
+        - injury_areas
+        - days_per_week
+        - session_minutes
+        - current_routine
+        - goals
+        - injuries
+        - equipment
+        - schedule
+        - preferences
+        - summary
+        - missing_fields
+        - provenance
+        - created_at
       properties:
         version:
           type: integer
+        about:
+          type: string
+        experience_level:
+          type: string
+          enum: ["", beginner, intermediate, advanced]
+        training_focus:
+          type: array
+          items:
+            type: string
+        injury_areas:
+          type: array
+          items:
+            type: string
+        days_per_week:
+          type: ["integer", "null"]
+        session_minutes:
+          type: ["integer", "null"]
+        current_routine:
+          type: string
         goals:
           type: string
         injuries:
@@ -3124,6 +3545,10 @@ components:
           type: string
         summary:
           type: string
+        missing_fields:
+          type: array
+          items:
+            type: string
         provenance:
           $ref: "#/components/schemas/Provenance"
         created_at:

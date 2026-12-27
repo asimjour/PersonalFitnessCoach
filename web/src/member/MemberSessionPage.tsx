@@ -4,6 +4,7 @@ import { ApiError } from "../api/client";
 import { useSessionQuery, useSkipSessionMutation } from "../api/queries/sessions";
 import { useAuth } from "../auth/AuthProvider";
 import { ErrorView } from "../components/ErrorView";
+import { ExerciseImage } from "../components/ExerciseImage";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { markSessionOpenedByMember } from "../lib/storage";
 import { formatWeight } from "../lib/units";
@@ -85,15 +86,31 @@ export function MemberSessionPage() {
       <div className={ui.stack}>
         {session.exercises.map((ex, idx) => (
           <article key={ex.id} className={ui.card}>
-            <strong>
-              {idx + 1}. {ex.exercise.name}
-            </strong>
-            <p className={ui.muted}>
-              {ex.target_sets} sets × {ex.target_reps} reps
-              {ex.target_weight_kg !== null ? ` @ ${formatWeight(ex.target_weight_kg, unit)}` : ""}
-              {ex.rest_seconds !== null ? ` · Rest ${ex.rest_seconds}s` : ""}
-            </p>
-            {ex.notes && <p style={{ margin: 0 }}>{ex.notes}</p>}
+            <div className={ui.row}>
+              <ExerciseImage
+                name={ex.exercise.name}
+                muscleGroup={ex.exercise.muscle_group}
+                imageUrl={ex.exercise.image_url}
+                imageAuthor={ex.exercise.image_author}
+                imageLicense={ex.exercise.image_license}
+                imageLicenseUrl={ex.exercise.image_license_url}
+                imageSourceUrl={ex.exercise.image_source_url}
+                size="md"
+              />
+              <div className={ui.stackSm}>
+                <strong>
+                  {idx + 1}. {ex.exercise.name}
+                </strong>
+                <p className={ui.muted} style={{ margin: 0 }}>
+                  {ex.target_sets} sets × {ex.target_reps} reps
+                  {ex.target_weight_kg !== null
+                    ? ` @ ${formatWeight(ex.target_weight_kg, unit)}`
+                    : ""}
+                  {ex.rest_seconds !== null ? ` · Rest ${ex.rest_seconds}s` : ""}
+                </p>
+                {ex.notes && <p style={{ margin: 0 }}>{ex.notes}</p>}
+              </div>
+            </div>
           </article>
         ))}
       </div>

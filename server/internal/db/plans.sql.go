@@ -189,6 +189,13 @@ SELECT
   pe.session_id,
   pe.exercise_id,
   e.name AS exercise_name,
+  e.muscle_group AS exercise_muscle_group,
+  e.image_path AS exercise_image_path,
+  e.image_image_id AS exercise_image_image_id,
+  e.image_author AS exercise_image_author,
+  e.image_license AS exercise_image_license,
+  e.image_license_url AS exercise_image_license_url,
+  e.image_source_url AS exercise_image_source_url,
   pe.position,
   pe.target_sets,
   pe.target_reps,
@@ -202,16 +209,23 @@ ORDER BY pe.position ASC, pe.id ASC
 `
 
 type ListPlanExercisesBySessionRow struct {
-	ID             pgtype.UUID
-	SessionID      pgtype.UUID
-	ExerciseID     pgtype.UUID
-	ExerciseName   string
-	Position       int32
-	TargetSets     int32
-	TargetReps     string
-	TargetWeightKg pgtype.Numeric
-	RestSeconds    pgtype.Int4
-	Notes          string
+	ID                      pgtype.UUID
+	SessionID               pgtype.UUID
+	ExerciseID              pgtype.UUID
+	ExerciseName            string
+	ExerciseMuscleGroup     string
+	ExerciseImagePath       string
+	ExerciseImageImageID    pgtype.UUID
+	ExerciseImageAuthor     string
+	ExerciseImageLicense    string
+	ExerciseImageLicenseUrl string
+	ExerciseImageSourceUrl  string
+	Position                int32
+	TargetSets              int32
+	TargetReps              string
+	TargetWeightKg          pgtype.Numeric
+	RestSeconds             pgtype.Int4
+	Notes                   string
 }
 
 func (q *Queries) ListPlanExercisesBySession(ctx context.Context, sessionID pgtype.UUID) ([]ListPlanExercisesBySessionRow, error) {
@@ -228,6 +242,13 @@ func (q *Queries) ListPlanExercisesBySession(ctx context.Context, sessionID pgty
 			&i.SessionID,
 			&i.ExerciseID,
 			&i.ExerciseName,
+			&i.ExerciseMuscleGroup,
+			&i.ExerciseImagePath,
+			&i.ExerciseImageImageID,
+			&i.ExerciseImageAuthor,
+			&i.ExerciseImageLicense,
+			&i.ExerciseImageLicenseUrl,
+			&i.ExerciseImageSourceUrl,
 			&i.Position,
 			&i.TargetSets,
 			&i.TargetReps,
@@ -251,6 +272,13 @@ SELECT
   pe.session_id,
   pe.exercise_id,
   e.name AS exercise_name,
+  e.muscle_group AS exercise_muscle_group,
+  e.image_path AS exercise_image_path,
+  e.image_image_id AS exercise_image_image_id,
+  e.image_author AS exercise_image_author,
+  e.image_license AS exercise_image_license,
+  e.image_license_url AS exercise_image_license_url,
+  e.image_source_url AS exercise_image_source_url,
   pe.position,
   pe.target_sets,
   pe.target_reps,
@@ -264,16 +292,23 @@ ORDER BY pe.session_id ASC, pe.position ASC, pe.id ASC
 `
 
 type ListPlanExercisesBySessionIDsRow struct {
-	ID             pgtype.UUID
-	SessionID      pgtype.UUID
-	ExerciseID     pgtype.UUID
-	ExerciseName   string
-	Position       int32
-	TargetSets     int32
-	TargetReps     string
-	TargetWeightKg pgtype.Numeric
-	RestSeconds    pgtype.Int4
-	Notes          string
+	ID                      pgtype.UUID
+	SessionID               pgtype.UUID
+	ExerciseID              pgtype.UUID
+	ExerciseName            string
+	ExerciseMuscleGroup     string
+	ExerciseImagePath       string
+	ExerciseImageImageID    pgtype.UUID
+	ExerciseImageAuthor     string
+	ExerciseImageLicense    string
+	ExerciseImageLicenseUrl string
+	ExerciseImageSourceUrl  string
+	Position                int32
+	TargetSets              int32
+	TargetReps              string
+	TargetWeightKg          pgtype.Numeric
+	RestSeconds             pgtype.Int4
+	Notes                   string
 }
 
 func (q *Queries) ListPlanExercisesBySessionIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ListPlanExercisesBySessionIDsRow, error) {
@@ -290,6 +325,13 @@ func (q *Queries) ListPlanExercisesBySessionIDs(ctx context.Context, dollar_1 []
 			&i.SessionID,
 			&i.ExerciseID,
 			&i.ExerciseName,
+			&i.ExerciseMuscleGroup,
+			&i.ExerciseImagePath,
+			&i.ExerciseImageImageID,
+			&i.ExerciseImageAuthor,
+			&i.ExerciseImageLicense,
+			&i.ExerciseImageLicenseUrl,
+			&i.ExerciseImageSourceUrl,
 			&i.Position,
 			&i.TargetSets,
 			&i.TargetReps,

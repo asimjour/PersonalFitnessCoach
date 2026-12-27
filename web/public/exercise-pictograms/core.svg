@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Core exercise pictogram">
+  <rect width="120" height="120" rx="14" fill="#F1F5F9"/>
+  <circle cx="28" cy="54" r="8" stroke="#1E293B" stroke-width="4"/>
+  <path d="M34 60L78 60L96 82" stroke="#1E293B" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 60L32 82" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round"/>
+  <rect x="44" y="53" width="28" height="14" rx="7" fill="#0F766E"/>
+  <path d="M20 88H100" stroke="#CBD5E1" stroke-width="4" stroke-linecap="round"/>
+</svg>

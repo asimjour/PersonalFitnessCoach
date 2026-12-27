@@ -14,7 +14,10 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/testkit"
+	"github.com/google/uuid"
 )
 
 func seedHuman(t *testing.T, q *db.Queries, clk *clock.Fake, role db.ActorRole, uid, email, name string) db.Actor {
@@ -249,4 +252,84 @@ func TestActorsService_ValidationAndBranches(t *testing.T) {
 	if _, err := svc.AdvanceClock(ctx, admin, 3600); err != nil {
 		t.Fatalf("AdvanceClock valid: %v", err)
 	}
+
+	// W9 custom actor photos & admin AI coach photo (R-A3, R-IM1..R-IM4).
+	store, err := storage.NewLocal(t.TempDir(), "http://localhost:8080", clk)
+	if err != nil {
+		t.Fatalf("local store: %v", err)
+	}
+	svc.SetStore(store)
+	if _, err := svc.SetMyPhoto(ctx, client, "bad-uuid"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for bad image_id, got %v", err)
+	}
+	if _, err := svc.SetMyPhoto(ctx, client, uuid.NewString()); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing image, got %v", err)
+	}
+	// Seed ready actor_photo owned by client and exercise_image owned by client.
+	readyID, _ := db.ParseUUID(uuid.NewString())
+	if _, err := q.CreateImage(ctx, db.CreateImageParams{
+		ID: readyID, OwnerID: client.ID, Purpose: db.ImagePurposeActorPhoto,
+		ContentType: "image/jpeg", SizeBytes: 100, IncomingPath: "images/incoming/" + db.UUIDString(readyID), CreatedAt: db.Timestamptz(clk.Now()),
+	}); err != nil {
+		t.Fatalf("create image: %v", err)
+	}
+	if _, err := q.MarkImageReady(ctx, db.MarkImageReadyParams{
+		ID: readyID, StoragePath: "images/" + db.UUIDString(readyID) + ".jpg", Width: 200, Height: 200, SizeBytes: 100, UpdatedAt: db.Timestamptz(clk.Now()),
+	}); err != nil {
+		t.Fatalf("mark ready: %v", err)
+	}
+	exImgID, _ := db.ParseUUID(uuid.NewString())
+	if _, err := q.CreateImage(ctx, db.CreateImageParams{
+		ID: exImgID, OwnerID: client.ID, Purpose: db.ImagePurposeExerciseImage,
+		ContentType: "image/jpeg", SizeBytes: 100, IncomingPath: "images/incoming/" + db.UUIDString(exImgID), CreatedAt: db.Timestamptz(clk.Now()),
+	}); err != nil {
+		t.Fatalf("create exercise image: %v", err)
+	}
+	if _, err := q.MarkImageReady(ctx, db.MarkImageReadyParams{
+		ID: exImgID, StoragePath: "images/" + db.UUIDString(exImgID) + ".jpg", Width: 200, Height: 200, SizeBytes: 100, UpdatedAt: db.Timestamptz(clk.Now()),
+	}); err != nil {
+		t.Fatalf("mark ex ready: %v", err)
+	}
+	if _, err := svc.SetMyPhoto(ctx, client, db.UUIDString(exImgID)); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for wrong purpose, got %v", err)
+	}
+	if _, err := svc.SetMyPhoto(ctx, coach, db.UUIDString(readyID)); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for non-owner photo, got %v", err)
+	}
+	meWithPhoto, err := svc.SetMyPhoto(ctx, client, db.UUIDString(readyID))
+	if err != nil || meWithPhoto.Actor.PhotoURL == "" {
+		t.Fatalf("SetMyPhoto valid: got %+v err=%v", meWithPhoto, err)
+	}
+	meCleared, err := svc.DeleteMyPhoto(ctx, client)
+	if err != nil || meCleared.Actor.PhotoURL != "" {
+		t.Fatalf("DeleteMyPhoto valid: got %+v err=%v", meCleared, err)
+	}
+	// Admin setting AI coach photo.
+	if _, err := svc.AdminSetActorPhoto(ctx, client, db.UUIDString(coach.ID), db.UUIDString(readyID)); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for non-admin AdminSetActorPhoto, got %v", err)
+	}
+	if _, err := svc.AdminSetActorPhoto(ctx, admin, "bad", db.UUIDString(readyID)); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for bad actor_id, got %v", err)
+	}
+	adminImgID, _ := db.ParseUUID(uuid.NewString())
+	if _, err := q.CreateImage(ctx, db.CreateImageParams{
+		ID: adminImgID, OwnerID: admin.ID, Purpose: db.ImagePurposeActorPhoto,
+		ContentType: "image/jpeg", SizeBytes: 100, IncomingPath: "images/incoming/" + db.UUIDString(adminImgID), CreatedAt: db.Timestamptz(clk.Now()),
+	}); err != nil {
+		t.Fatalf("create admin image: %v", err)
+	}
+	if _, err := q.MarkImageReady(ctx, db.MarkImageReadyParams{
+		ID: adminImgID, StoragePath: "images/" + db.UUIDString(adminImgID) + ".jpg", Width: 200, Height: 200, SizeBytes: 100, UpdatedAt: db.Timestamptz(clk.Now()),
+	}); err != nil {
+		t.Fatalf("mark admin image ready: %v", err)
+	}
+	aiPhotoBot, err := svc.CreateAgent(ctx, admin, actors.CreateAgentInput{DisplayName: "AI Photo Bot", Role: "coach"})
+	if err != nil {
+		t.Fatalf("create ai coach: %v", err)
+	}
+	updatedAI, err := svc.AdminSetActorPhoto(ctx, admin, aiPhotoBot.Actor.ID, db.UUIDString(adminImgID))
+	if err != nil || updatedAI.PhotoURL == "" {
+		t.Fatalf("AdminSetActorPhoto valid: got %+v err=%v", updatedAI, err)
+	}
+	_ = images.ResolveActorPhotoURL
 }

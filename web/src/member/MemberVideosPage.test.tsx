@@ -204,6 +204,7 @@ describe("CoachVideosPage", () => {
           last_check_in: null,
           low_queue: false,
           inactive: false,
+          profile_incomplete: false,
         },
       ],
       next_cursor: null,

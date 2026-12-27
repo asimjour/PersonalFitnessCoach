@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMessagesQuery, usePostMessageMutation } from "../api/queries/chat";
+import { linksKeys } from "../api/queries/links";
 import { useMeetingsQuery, type Meeting } from "../api/queries/meetings";
+import type { components } from "../api/schema.d.ts";
 import { useAuth } from "../auth/AuthProvider";
 import { formatDateTime } from "../lib/format";
 import { newClientId } from "../lib/ids";
 import { getLastSeen, setLastSeen } from "../lib/storage";
+import { Avatar } from "./Avatar";
 import { Empty } from "./Empty";
 import { ErrorView } from "./ErrorView";
 import { ProvenanceBadge } from "./ProvenanceBadge";
@@ -20,9 +24,29 @@ interface ChatThreadProps {
 
 export function ChatThread({ linkId, viewerRole, timezone = "UTC" }: ChatThreadProps) {
   const { me } = useAuth();
+  const queryClient = useQueryClient();
   const messagesQuery = useMessagesQuery(linkId);
   const meetingsQuery = useMeetingsQuery(linkId);
   const postMessage = usePostMessageMutation(linkId);
+
+  const cachedLink = queryClient.getQueryData<components["schemas"]["Link"]>(
+    linksKeys.detail(linkId),
+  );
+  const photoByActorId = useMemo(() => {
+    const map = new Map<string, string>();
+    if (me?.actor) {
+      map.set(me.actor.id, me.actor.photo_url);
+    }
+    if (me?.link) {
+      map.set(me.link.coach.id, me.link.coach.photo_url);
+      map.set(me.link.client.id, me.link.client.photo_url);
+    }
+    if (cachedLink) {
+      map.set(cachedLink.coach.id, cachedLink.coach.photo_url);
+      map.set(cachedLink.client.id, cachedLink.client.photo_url);
+    }
+    return map;
+  }, [me, cachedLink]);
 
   const [body, setBody] = useState("");
   const [pendingId, setPendingId] = useState<string>(() => newClientId());
@@ -167,6 +191,14 @@ export function ChatThread({ linkId, viewerRole, timezone = "UTC" }: ChatThreadP
               <article key={msg.id} className={cardClass}>
                 <div className={ui.rowBetween}>
                   <div className={ui.row}>
+                    {msg.provenance.author && (
+                      <Avatar
+                        id={msg.provenance.author.id}
+                        name={msg.provenance.author.display_name}
+                        photoUrl={photoByActorId.get(msg.provenance.author.id)}
+                        size="sm"
+                      />
+                    )}
                     <ProvenanceBadge provenance={msg.provenance} />
                     {isNew && (
                       <span className={styles.newDot} aria-label="New message">

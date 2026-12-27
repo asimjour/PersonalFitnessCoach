@@ -20,7 +20,9 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/drafts"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/provenance"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 // Service implements session queue and plan management rules (R-Q1 to R-Q11).
@@ -28,6 +30,7 @@ type Service struct {
 	pool       *pgxpool.Pool
 	clock      clock.Clock
 	dispatcher *events.Dispatcher
+	store      storage.Store
 }
 
 // NewService constructs a plans domain service.
@@ -39,10 +42,21 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, dispatcher *events.Dispatch
 	}
 }
 
-// ExerciseRef is the embedded exercise reference in a PlanExerciseView.
+// SetStore attaches object storage for signing custom exercise image URLs (R-EX3).
+func (s *Service) SetStore(store storage.Store) {
+	s.store = store
+}
+
+// ExerciseRef is the embedded exercise reference in a PlanExerciseView (R-EX3).
 type ExerciseRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	MuscleGroup     string `json:"muscle_group"`
+	ImageURL        string `json:"image_url"`
+	ImageAuthor     string `json:"image_author"`
+	ImageLicense    string `json:"image_license"`
+	ImageLicenseURL string `json:"image_license_url"`
+	ImageSourceURL  string `json:"image_source_url"`
 }
 
 // PlanExerciseView represents one prescribed exercise in a session (docs/spec/05-api.md).
@@ -157,7 +171,7 @@ func (s *Service) GetMySessions(ctx context.Context, caller db.Actor) (MySession
 		}
 	}
 
-	views, err := HydrateSessions(ctx, q, visibleRows, now, false)
+	views, err := HydrateSessionsWithStore(ctx, q, s.store, s.clock, visibleRows, now, false)
 	if err != nil {
 		return MySessionsView{}, err
 	}
@@ -201,7 +215,7 @@ func (s *Service) ListLinkSessions(ctx context.Context, caller db.Actor, linkIDS
 		return SessionListView{}, fmt.Errorf("list link sessions: %w", err)
 	}
 
-	views, err := HydrateSessions(ctx, q, rows, s.clock.Now().UTC(), true)
+	views, err := HydrateSessionsWithStore(ctx, q, s.store, s.clock, rows, s.clock.Now().UTC(), true)
 	if err != nil {
 		return SessionListView{}, err
 	}
@@ -385,7 +399,7 @@ func (s *Service) createSessionTx(
 	}
 	emitted := append([]db.InsertEventRow{ev}, lowEvs...)
 
-	views, err := HydrateSessions(ctx, q, []db.PlanSession{refreshed}, now, true)
+	views, err := HydrateSessionsWithStore(ctx, q, s.store, s.clock, []db.PlanSession{refreshed}, now, true)
 	if err != nil {
 		return SessionView{}, nil, err
 	}
@@ -420,7 +434,7 @@ func (s *Service) GetSession(ctx context.Context, caller db.Actor, sessionIDStr 
 	}
 
 	includeVis := res.Relation != access.RelationClient
-	views, err := HydrateSessions(ctx, q, []db.PlanSession{row}, now, includeVis)
+	views, err := HydrateSessionsWithStore(ctx, q, s.store, s.clock, []db.PlanSession{row}, now, includeVis)
 	if err != nil {
 		return SessionView{}, err
 	}
@@ -664,7 +678,7 @@ func (s *Service) updateSessionTx(
 	}
 	emitted = append(emitted, ev)
 
-	views, err := HydrateSessions(ctx, q, []db.PlanSession{refreshed}, now, true)
+	views, err := HydrateSessionsWithStore(ctx, q, s.store, s.clock, []db.PlanSession{refreshed}, now, true)
 	if err != nil {
 		return SessionView{}, nil, err
 	}
@@ -786,7 +800,7 @@ func (s *Service) ReorderSessions(ctx context.Context, caller db.Actor, linkIDSt
 		if txErr != nil {
 			return fmt.Errorf("reload reordered sessions: %w", txErr)
 		}
-		views, txErr = HydrateSessions(ctx, q, refreshed, now, true)
+		views, txErr = HydrateSessionsWithStore(ctx, q, s.store, s.clock, refreshed, now, true)
 		return txErr
 	})
 	if err != nil {
@@ -917,6 +931,11 @@ func applyReconcileTx(
 
 // HydrateSessions builds API SessionView objects with exercises and provenance for rows.
 func HydrateSessions(ctx context.Context, q *db.Queries, rows []db.PlanSession, now time.Time, includeVisibility bool) ([]SessionView, error) {
+	return HydrateSessionsWithStore(ctx, q, nil, nil, rows, now, includeVisibility)
+}
+
+// HydrateSessionsWithStore builds API SessionView objects and resolves signed URLs for custom exercise images (R-EX3).
+func HydrateSessionsWithStore(ctx context.Context, q *db.Queries, store storage.Store, clk clock.Clock, rows []db.PlanSession, now time.Time, includeVisibility bool) ([]SessionView, error) {
 	if len(rows) == 0 {
 		return []SessionView{}, nil
 	}
@@ -934,8 +953,17 @@ func HydrateSessions(ctx context.Context, q *db.Queries, rows []db.PlanSession, 
 	for _, e := range exRows {
 		sid := db.UUIDString(e.SessionID)
 		exBySession[sid] = append(exBySession[sid], PlanExerciseView{
-			ID:             db.UUIDString(e.ID),
-			Exercise:       ExerciseRef{ID: db.UUIDString(e.ExerciseID), Name: e.ExerciseName},
+			ID: db.UUIDString(e.ID),
+			Exercise: ExerciseRef{
+				ID:              db.UUIDString(e.ExerciseID),
+				Name:            e.ExerciseName,
+				MuscleGroup:     e.ExerciseMuscleGroup,
+				ImageURL:        images.ResolveExerciseImageURL(ctx, store, clk, e.ExerciseImageImageID, e.ExerciseImagePath),
+				ImageAuthor:     e.ExerciseImageAuthor,
+				ImageLicense:    e.ExerciseImageLicense,
+				ImageLicenseURL: e.ExerciseImageLicenseUrl,
+				ImageSourceURL:  e.ExerciseImageSourceUrl,
+			},
 			Position:       e.Position,
 			TargetSets:     e.TargetSets,
 			TargetReps:     e.TargetReps,

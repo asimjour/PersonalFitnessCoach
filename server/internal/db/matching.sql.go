@@ -164,14 +164,18 @@ SELECT
   a.role,
   a.display_name,
   a.photo_url,
+  a.photo_image_id,
+  a.photo_custom,
   cp.bio,
   cp.specialties,
   cp.accepting_clients,
   cp.max_clients,
   cp.supervisor_id,
+  COALESCE(sup.display_name, '')::text AS supervisor_display_name,
   COALESCE(ac.active_clients, 0)::integer AS active_clients
 FROM actors a
 JOIN coach_profiles cp ON cp.actor_id = a.id
+LEFT JOIN actors sup ON sup.id = cp.supervisor_id
 LEFT JOIN (
   SELECT coach_id, count(*)::integer AS active_clients
   FROM coach_clients
@@ -182,17 +186,20 @@ WHERE a.id = $1
 `
 
 type GetCoachCardByIDRow struct {
-	ID               pgtype.UUID
-	Kind             ActorKind
-	Role             ActorRole
-	DisplayName      string
-	PhotoUrl         string
-	Bio              string
-	Specialties      []string
-	AcceptingClients bool
-	MaxClients       int32
-	SupervisorID     pgtype.UUID
-	ActiveClients    int32
+	ID                    pgtype.UUID
+	Kind                  ActorKind
+	Role                  ActorRole
+	DisplayName           string
+	PhotoUrl              string
+	PhotoImageID          pgtype.UUID
+	PhotoCustom           bool
+	Bio                   string
+	Specialties           []string
+	AcceptingClients      bool
+	MaxClients            int32
+	SupervisorID          pgtype.UUID
+	SupervisorDisplayName string
+	ActiveClients         int32
 }
 
 func (q *Queries) GetCoachCardByID(ctx context.Context, id pgtype.UUID) (GetCoachCardByIDRow, error) {
@@ -204,11 +211,14 @@ func (q *Queries) GetCoachCardByID(ctx context.Context, id pgtype.UUID) (GetCoac
 		&i.Role,
 		&i.DisplayName,
 		&i.PhotoUrl,
+		&i.PhotoImageID,
+		&i.PhotoCustom,
 		&i.Bio,
 		&i.Specialties,
 		&i.AcceptingClients,
 		&i.MaxClients,
 		&i.SupervisorID,
+		&i.SupervisorDisplayName,
 		&i.ActiveClients,
 	)
 	return i, err
@@ -321,6 +331,8 @@ SELECT
   c.display_name AS client_display_name,
   c.email AS client_email,
   c.photo_url AS client_photo_url,
+  c.photo_image_id AS client_photo_image_id,
+  c.photo_custom AS client_photo_custom,
   c.unit_pref AS client_unit_pref,
   c.timezone AS client_timezone,
   c.last_active_at AS client_last_active_at,
@@ -378,6 +390,8 @@ type ListActiveClientsForActorRow struct {
 	ClientDisplayName  string
 	ClientEmail        string
 	ClientPhotoUrl     string
+	ClientPhotoImageID pgtype.UUID
+	ClientPhotoCustom  bool
 	ClientUnitPref     UnitPref
 	ClientTimezone     string
 	ClientLastActiveAt pgtype.Timestamptz
@@ -413,6 +427,8 @@ func (q *Queries) ListActiveClientsForActor(ctx context.Context, arg ListActiveC
 			&i.ClientDisplayName,
 			&i.ClientEmail,
 			&i.ClientPhotoUrl,
+			&i.ClientPhotoImageID,
+			&i.ClientPhotoCustom,
 			&i.ClientUnitPref,
 			&i.ClientTimezone,
 			&i.ClientLastActiveAt,
@@ -439,6 +455,8 @@ SELECT
   a.kind,
   a.display_name,
   a.photo_url,
+  a.photo_image_id,
+  a.photo_custom,
   a.created_at,
   cp.bio,
   cp.specialties,
@@ -475,6 +493,8 @@ type ListEligibleCoachesRow struct {
 	Kind          ActorKind
 	DisplayName   string
 	PhotoUrl      string
+	PhotoImageID  pgtype.UUID
+	PhotoCustom   bool
 	CreatedAt     pgtype.Timestamptz
 	Bio           string
 	Specialties   []string
@@ -496,6 +516,8 @@ func (q *Queries) ListEligibleCoaches(ctx context.Context, arg ListEligibleCoach
 			&i.Kind,
 			&i.DisplayName,
 			&i.PhotoUrl,
+			&i.PhotoImageID,
+			&i.PhotoCustom,
 			&i.CreatedAt,
 			&i.Bio,
 			&i.Specialties,

@@ -96,4 +96,44 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Avoids adding new admin endpoints while giving `/admin` complete reload-safe server state (thin client W-1) and zero N+1 queries.
 - **Files touched:** `docs/spec/05-api.md`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `server/internal/db/queries/actors.sql`, `server/internal/db/actors.sql.go`, `server/internal/domain/actors/service.go`, `server/internal/httpapi/w7_api_test.go`.
 
+---
+
+## W8 — Guided "About me" for members
+
+### D-W8-1: Nullable `days_per_week` / `session_minutes`, 8-step `missing_fields` contract, and `ClientSummary.profile_incomplete`
+- **Question:** How should the server distinguish "0 days/week" from "unanswered", which fields count toward `missing_fields` for `"Finish your profile (n of 8)"`, and how should the Coach Clients list know a client has missing fields without N+1 browser fetches?
+- **Decision:**
+  1. Store `days_per_week` (`0..7`) and `session_minutes` (`10..240`) as nullable SQL integers (`INTEGER NULL`) so `0` is a valid answer distinct from `null` (unanswered).
+  2. Define the 8 `missing_fields` keys on the server in `profile.ComputeMissingFields`: `about`, `experience_level`, `training_focus`, `goals`, `injuries` (empty when both `injury_areas` and `injuries` text are empty; step 5 offers a "No current injuries" quick action setting `injuries: "None"`), `current_routine` (empty when `days_per_week`, `session_minutes`, and `current_routine` are all empty), `equipment`, and `schedule` (empty when both `schedule` and `preferences` are empty).
+  3. Add server-computed `profile_incomplete: boolean` to `ClientSummary` on `GET /v1/clients`, batch-loaded via `ListLatestClientProfileVersionsByClientIDs`.
+- **Why:** Keeps all completeness rules and validation strictly on the server (W-1), gives an exact `n of 8` count, and avoids N+1 queries on `/coach/clients`.
+- **Files touched:** `server/internal/db/migrations/00010_client_profile_intake.sql`, `server/internal/db/queries/profile.sql`, `server/internal/domain/profile/service.go`, `server/internal/domain/matching/service.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`.
+
+---
+
+## W9 — Photos and coach profiles
+
+### D-W9-1: Hourly-cached signed GET URLs (`StartTime` + `Expires`) and preserving Firebase `photo_url` for reset
+- **Question:** How should signed GET URLs for `images/<id>.jpg` stay identical within each hour on GCS V4 (which embeds `X-Goog-Date`), and how should `DELETE /v1/me/photo` restore the user's Google photo when `photo_custom` was true?
+- **Decision:**
+  1. Compute image URL expiry as `hourStart := now.UTC().Truncate(time.Hour)` and `expiresAt := hourStart.Add(2 * time.Hour)` (next full hour plus 1 hour). Local storage HMACs `(op, path, ct, exp)` deterministically; on GCS (whose `SignedURLOptions` has no `StartTime` override), cache signed URLs in memory by `(path, ct, expUnix)` so callers within the same hour receive the exact same V4 signed URL and avoid redundant IAM `signBlob` RPCs.
+  2. Keep the user's Firebase/Google photo URL in `actors.photo_url` (updated on sign-in only while `photo_custom = false`, per R-A3) and store custom uploads in `actors.photo_image_id` + `actors.photo_custom = true`. Every API response resolves `photo_url` to the signed GET URL for `images/<photo_image_id>.jpg` when `photo_custom` is true; `DELETE /v1/me/photo` clears `photo_image_id` and sets `photo_custom = false`, immediately restoring the saved Google photo.
+- **Why:** Guarantees true browser caching across requests within each hour on both local storage and GCS, satisfies R-A3 without overwriting custom photos on re-login, and makes reverting to the Google photo instantaneous.
+- **Files touched:** `server/internal/storage/store.go`, `server/internal/storage/local.go`, `server/internal/storage/gcs.go`, `server/internal/db/migrations/00011_images_and_actor_photos.sql`, `server/internal/db/queries/actors.sql`, `server/internal/domain/images/service.go`, `server/internal/domain/actors/service.go`, `server/internal/domain/matching/service.go`.
+
+---
+
+## W10 — Exercise images
+
+### D-W10-1: wger matching curation, animated-WebP fallback, `ExerciseRef` enrichment, and `PATCH /v1/exercises/{id}` semantics
+- **Question:** How should low-confidence wger matches and animated `.webp` images from wger be handled, how should exercise images/credits reach session cards, the workout logger, and history without extra browser requests, and what happens to existing credit fields if an admin attaches a custom uploaded image to a shared exercise?
+- **Decision:**
+  1. **Strict CC0 / CC BY / CC BY-SA filter + eye review:** `server/cmd/exerciseimages` filters wger v2 strictly to CC0, CC BY, and CC BY-SA raster images (excluding ODbL and SVG). Out of 60 shared exercises, 6 low-confidence or equipment-mismatched candidates (`Pause Back Squat`, `Hack Squat`, `Trap Bar Deadlift`, `Face Pull`, `Side Plank`, `Assault Bike Intervals`) were explicitly rejected by eye; 8 had no suitable wger match; and 2 (`Sumo Deadlift`, `Overhead Tricep Extension`) pointed to animated WebP files not supported by `golang.org/x/image/webp` and were left on the original SVG pictogram fallback rather than pulling in a C/libwebp dependency or switching sources. The remaining **44** shared exercises were downloaded, composited onto white, resized to ≤ 800 px JPEG (q85), committed under `web/public/exercise-images/<slug>.jpg`, and recorded with all 5 credit fields in `docs/exercise-images/mapping.csv` and `00012_exercise_images.sql`.
+  2. **Original per-`muscle_group` SVG pictograms:** Committed 14 original SVGs under `web/public/exercise-pictograms/` covering all 13 seed `muscle_group` values plus `default.svg`.
+  3. **`Exercise` and `ExerciseRef` enrichment:** Added `image_url`, `image_author`, `image_license`, `image_license_url`, `image_source_url` to `Exercise`, and those same fields plus `muscle_group` to `PlanExercise.exercise` (`ExerciseRef`), so session cards, the workout logger, and history receive resolved URLs and credits directly from the server (W-1, R-EX3).
+  4. **`PATCH /v1/exercises/{id} {image_id}`:** Allowed for the owning coach on coach-owned exercises and for admins on shared or coach-owned exercises (non-owners / coaches on shared exercises receive `403`, R-EX2). Attaching a custom `exercise_image` clears `image_path` and wger credit fields so the hourly-cached signed GET URL for `image_image_id` is served with no stale third-party attribution.
+- **Why:** Keeps licence compliance 100% clean, avoids wrong exercise images in favour of original pictograms, avoids adding C/FFI dependencies, and satisfies thin-client W-1 across every workout screen.
+- **Files touched:** `server/cmd/exerciseimages/main.go`, `docs/exercise-images/mapping.csv`, `web/public/exercise-images/*.jpg`, `web/public/exercise-pictograms/*.svg`, `server/internal/db/migrations/00012_exercise_images.sql`, `server/internal/db/queries/exercises.sql`, `server/internal/db/queries/plans.sql`, `server/internal/domain/exercises/service.go`, `server/internal/domain/plans/service.go`, `server/internal/domain/logging/service.go`, `server/internal/httpapi/handlers_w10.go`, `api/openapi.yaml`, `web/src/components/ExerciseImage.tsx`, `web/src/components/CreditsPage.tsx`.
+
+
 

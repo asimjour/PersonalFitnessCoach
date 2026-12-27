@@ -114,4 +114,58 @@ func TestProfileService_VersioningConcurrencyAndPagination(t *testing.T) {
 	if err != nil || len(p2.Items) != 1 || p2.Items[0].Version != 1 || p2.NextCursor != nil {
 		t.Fatalf("ListVersions p2 = (%+v, %v)", p2, err)
 	}
+
+	// W8 intake options, validation (R-CP6), and missing_fields computation (R-CP7).
+	opts := profile.Options()
+	if len(opts.ExperienceLevels) != 3 || len(opts.TrainingFocuses) != 8 || len(opts.InjuryAreas) == 0 {
+		t.Fatalf("unexpected Options: %+v", opts)
+	}
+	badExp := "grandmaster"
+	if _, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 2, ExperienceLevel: &badExp}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for bad experience_level, got %v", err)
+	}
+	badDays := int32(9)
+	if _, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 2, DaysPerWeek: profile.OptionalInt32{Set: true, Value: &badDays}}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for days_per_week=9, got %v", err)
+	}
+	badMins := int32(5)
+	if _, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 2, SessionMinutes: profile.OptionalInt32{Set: true, Value: &badMins}}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for session_minutes=5, got %v", err)
+	}
+	badFocus := []string{"flying"}
+	if _, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 2, TrainingFocus: &badFocus}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for bad training_focus, got %v", err)
+	}
+	badInj := []string{"left_toe_99"}
+	if _, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{BaseVersion: 2, InjuryAreas: &badInj}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for bad injury_areas, got %v", err)
+	}
+
+	about := "Desk worker wanting strength"
+	exp := "intermediate"
+	focus := []string{"strength", "mobility"}
+	injAreas := []string{"knee_left"}
+	days := int32(4)
+	mins := int32(60)
+	routine := "Upper/lower split"
+	equip := "Barbell and dumbbells"
+	sched := "M/T/Th/F mornings"
+	v3, _, err := svc.PatchProfile(ctx, client, linkID, profile.PatchInput{
+		BaseVersion:     2,
+		About:           &about,
+		ExperienceLevel: &exp,
+		TrainingFocus:   &focus,
+		InjuryAreas:     &injAreas,
+		DaysPerWeek:     profile.OptionalInt32{Set: true, Value: &days},
+		SessionMinutes:  profile.OptionalInt32{Set: true, Value: &mins},
+		CurrentRoutine:  &routine,
+		Equipment:       &equip,
+		Schedule:        &sched,
+	})
+	if err != nil {
+		t.Fatalf("full intake patch: %v", err)
+	}
+	if len(v3.MissingFields) != 0 || v3.About != about || v3.ExperienceLevel != exp || v3.DaysPerWeek == nil || *v3.DaysPerWeek != 4 || v3.SessionMinutes == nil || *v3.SessionMinutes != 60 {
+		t.Fatalf("unexpected v3 intake fields: %+v", v3)
+	}
 }
