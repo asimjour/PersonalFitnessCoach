@@ -38,7 +38,16 @@ const sampleSession: components["schemas"]["Session"] = {
   exercises: [
     {
       id: "77777777-7777-4777-8777-777777777777",
-      exercise: { id: EX_ID, name: "Back Squat" },
+      exercise: {
+        id: EX_ID,
+        name: "Back Squat",
+        muscle_group: "quads",
+        image_url: "/exercise-images/back-squat.jpg",
+        image_author: "Workout Guru",
+        image_license: "CC-BY-SA 4",
+        image_license_url: "https://creativecommons.org/licenses/by-sa/4.0/deed.en",
+        image_source_url: "https://wger.de/en/exercise/1801/view/",
+      },
       position: 1,
       target_sets: 3,
       target_reps: "5",
@@ -105,7 +114,7 @@ beforeAll(async () => {
     import("../coach/CoachShell"),
     import("../coach/CoachClientDetailPage"),
   ]);
-});
+}, 30_000);
 afterEach(() => {
   server.resetHandlers();
   clearDevToken();

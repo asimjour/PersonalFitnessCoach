@@ -22,3 +22,15 @@ RETURNING *;
 
 -- name: GetExerciseByID :one
 SELECT * FROM exercises WHERE id = $1;
+
+-- name: SetExerciseCustomImage :one
+UPDATE exercises
+SET image_image_id    = $2,
+    image_path        = '',
+    image_author      = '',
+    image_license     = '',
+    image_license_url = '',
+    image_source_url  = '',
+    updated_at        = $3
+WHERE id = $1
+RETURNING *;

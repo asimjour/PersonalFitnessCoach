@@ -943,6 +943,46 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/exercises/{id}:
+    patch:
+      summary: Attach a ready exercise_image to an exercise (owner coach for own exercises, admin for shared) (R-EX2)
+      operationId: patchExercise
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [image_id]
+              properties:
+                image_id:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Updated exercise
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exercise"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/events:
     get:
       summary: Read visible committed events in commit-safe (txid, id) order
@@ -2831,7 +2871,19 @@ components:
     Exercise:
       type: object
       additionalProperties: false
-      required: [id, name, description, muscle_group, equipment, owner_coach_id, created_at]
+      required:
+        - id
+        - name
+        - description
+        - muscle_group
+        - equipment
+        - owner_coach_id
+        - image_url
+        - image_author
+        - image_license
+        - image_license_url
+        - image_source_url
+        - created_at
       properties:
         id:
           type: string
@@ -2847,6 +2899,16 @@ components:
         owner_coach_id:
           type: ["string", "null"]
           format: uuid
+        image_url:
+          type: string
+        image_author:
+          type: string
+        image_license:
+          type: string
+        image_license_url:
+          type: string
+        image_source_url:
+          type: string
         created_at:
           type: string
           format: date-time
@@ -2970,12 +3032,32 @@ components:
     ExerciseRef:
       type: object
       additionalProperties: false
-      required: [id, name]
+      required:
+        - id
+        - name
+        - muscle_group
+        - image_url
+        - image_author
+        - image_license
+        - image_license_url
+        - image_source_url
       properties:
         id:
           type: string
           format: uuid
         name:
+          type: string
+        muscle_group:
+          type: string
+        image_url:
+          type: string
+        image_author:
+          type: string
+        image_license:
+          type: string
+        image_license_url:
+          type: string
+        image_source_url:
           type: string
     PlanExercise:
       type: object

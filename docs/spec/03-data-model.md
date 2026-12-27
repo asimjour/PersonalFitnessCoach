@@ -125,12 +125,18 @@ CREATE TABLE clock_offset (                        -- controllable clock (local/
 ## 3.4 Exercises and plans
 ```sql
 CREATE TABLE exercises (
-  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name           text NOT NULL,
-  description    text NOT NULL DEFAULT '',
-  muscle_group   text NOT NULL DEFAULT '',
-  equipment      text NOT NULL DEFAULT '',
-  owner_coach_id uuid REFERENCES actors(id),        -- NULL = shared library
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name              text NOT NULL,
+  description       text NOT NULL DEFAULT '',
+  muscle_group      text NOT NULL DEFAULT '',
+  equipment         text NOT NULL DEFAULT '',
+  owner_coach_id    uuid REFERENCES actors(id),        -- NULL = shared library
+  image_path        text NOT NULL DEFAULT '',          -- static asset path for shared library (e.g. /exercise-images/<slug>.jpg)
+  image_image_id    uuid REFERENCES images(id),        -- custom uploaded exercise_image (W10)
+  image_author      text NOT NULL DEFAULT '',
+  image_license     text NOT NULL DEFAULT '',
+  image_license_url text NOT NULL DEFAULT '',
+  image_source_url  text NOT NULL DEFAULT '',
   created_at, updated_at
 );
 CREATE UNIQUE INDEX exercises_shared_name ON exercises(lower(name)) WHERE owner_coach_id IS NULL;

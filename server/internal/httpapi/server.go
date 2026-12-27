@@ -121,6 +121,10 @@ func NewRouter(deps Dependencies) http.Handler {
 	actorsSvc.SetStore(store)
 	matchingSvc := matching.NewService(deps.Pool, clk, publicURL, dispatcher)
 	matchingSvc.SetStore(store)
+	exercisesSvc := exercises.NewService(deps.Pool, clk)
+	exercisesSvc.SetStore(store)
+	plansSvc.SetStore(store)
+	loggingSvc.SetStore(store)
 	imagesSvc := images.NewService(deps.Pool, clk, store)
 
 	h := &handlers{
@@ -130,7 +134,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		version:     version,
 		actors:      actorsSvc,
 		matching:    matchingSvc,
-		exercises:   exercises.NewService(deps.Pool, clk),
+		exercises:   exercisesSvc,
 		events:      events.NewService(deps.Pool),
 		images:      imagesSvc,
 		plans:       plansSvc,
@@ -209,6 +213,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Exercises
 		r.Get("/exercises", h.listExercises)
 		r.Post("/exercises", h.createExercise)
+		r.Patch("/exercises/{id}", h.patchExercise)
 
 		// Event feed
 		r.Get("/events", h.listEvents)

@@ -365,3 +365,15 @@ func (s *Service) toView(ctx context.Context, img db.Image) ImageView {
 		CreatedAt: img.CreatedAt.Time.UTC(),
 	}
 }
+
+// ResolveExerciseImageURL resolves an exercise's image URL (R-EX3):
+// if a custom uploaded image_image_id is set and store is wired, returns its hourly-cached signed GET URL;
+// otherwise returns the static shared-library image_path (or "" when none).
+func ResolveExerciseImageURL(ctx context.Context, store storage.Store, clk clock.Clock, imageID pgtype.UUID, imagePath string) string {
+	if imageID.Valid && store != nil {
+		if u := SignedImageURL(ctx, store, clk, imageID); u != "" {
+			return u
+		}
+	}
+	return imagePath
+}

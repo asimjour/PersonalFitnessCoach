@@ -20,6 +20,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/plans"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 const checkInWindow = 7 * 24 * time.Hour
@@ -30,6 +31,7 @@ type Service struct {
 	clock                 clock.Clock
 	dispatcher            *events.Dispatcher
 	escalationMessageHook escalations.SystemMessageHook
+	store                 storage.Store
 }
 
 // NewService constructs a logging domain service.
@@ -39,6 +41,11 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, dispatcher *events.Dispatch
 		clock:      clk,
 		dispatcher: dispatcher,
 	}
+}
+
+// SetStore attaches object storage for signing custom exercise image URLs in history (R-EX3).
+func (s *Service) SetStore(store storage.Store) {
+	s.store = store
 }
 
 // SetEscalationMessageHook wires the S5 system-message writer hook for pain escalations (R-L5, R-E3).
@@ -376,7 +383,7 @@ func (s *Service) SkipSession(ctx context.Context, caller db.Actor, sessionIDStr
 		emitted = append(emitted, ev)
 		emitted = append(emitted, lowEvs...)
 
-		views, txErr := plans.HydrateSessions(ctx, q, []db.PlanSession{updated}, now, false)
+		views, txErr := plans.HydrateSessionsWithStore(ctx, q, s.store, s.clock, []db.PlanSession{updated}, now, false)
 		if txErr != nil {
 			return txErr
 		}
@@ -615,7 +622,7 @@ func (s *Service) ListHistory(ctx context.Context, caller db.Actor, linkIDStr, c
 		sessionRows[i] = sr
 	}
 
-	sessionViews, err := plans.HydrateSessions(ctx, q, sessionRows, s.clock.Now().UTC(), false)
+	sessionViews, err := plans.HydrateSessionsWithStore(ctx, q, s.store, s.clock, sessionRows, s.clock.Now().UTC(), false)
 	if err != nil {
 		return HistoryPage{}, err
 	}

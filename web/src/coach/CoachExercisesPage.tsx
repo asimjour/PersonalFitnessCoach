@@ -1,13 +1,21 @@
 import { useState, type FormEvent } from "react";
-import { useCreateExerciseMutation, useExercisesQuery } from "../api/queries/exercises";
+import {
+  useCreateExerciseMutation,
+  useExercisesQuery,
+  usePatchExerciseImageMutation,
+} from "../api/queries/exercises";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
+import { ExerciseImage } from "../components/ExerciseImage";
+import { PhotoUploader } from "../components/PhotoUploader";
 import ui from "../styles/ui.module.css";
 
 export function CoachExercisesPage() {
   const [search, setSearch] = useState("");
   const exercisesQuery = useExercisesQuery(search);
   const createExercise = useCreateExerciseMutation();
+  const patchExerciseImage = usePatchExerciseImageMutation();
+  const [uploadingForId, setUploadingForId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [muscleGroup, setMuscleGroup] = useState("");
@@ -154,6 +162,7 @@ export function CoachExercisesPage() {
             <table className={ui.table}>
               <thead>
                 <tr>
+                  <th>Image</th>
                   <th>Name</th>
                   <th>Muscle group</th>
                   <th>Equipment</th>
@@ -164,13 +173,55 @@ export function CoachExercisesPage() {
                 {exercisesQuery.data.items.map((ex) => (
                   <tr key={ex.id}>
                     <td>
+                      <ExerciseImage
+                        name={ex.name}
+                        muscleGroup={ex.muscle_group}
+                        imageUrl={ex.image_url}
+                        imageAuthor={ex.image_author}
+                        imageLicense={ex.image_license}
+                        imageLicenseUrl={ex.image_license_url}
+                        imageSourceUrl={ex.image_source_url}
+                        size="sm"
+                      />
+                    </td>
+                    <td>
                       <strong>{ex.name}</strong>
                       {ex.description && <div className={ui.muted}>{ex.description}</div>}
+                      {ex.owner_coach_id && uploadingForId === ex.id && (
+                        <div style={{ marginTop: "var(--space-2)" }}>
+                          <PhotoUploader
+                            label={`Image for ${ex.name}`}
+                            purpose="exercise_image"
+                            squareCrop={false}
+                            onUploaded={async (imageId) => {
+                              await patchExerciseImage.mutateAsync({
+                                exerciseId: ex.id,
+                                imageId,
+                              });
+                              setUploadingForId(null);
+                              setCreatedNotice(`Updated image for "${ex.name}".`);
+                            }}
+                          />
+                        </div>
+                      )}
                     </td>
                     <td>{ex.muscle_group || "—"}</td>
                     <td>{ex.equipment || "—"}</td>
                     <td>
-                      <span className={ui.badge}>{ex.owner_coach_id ? "Own" : "Shared"}</span>
+                      <div className={ui.row}>
+                        <span className={ui.badge}>{ex.owner_coach_id ? "Own" : "Shared"}</span>
+                        {ex.owner_coach_id && (
+                          <button
+                            type="button"
+                            className={ui.secondaryButton}
+                            onClick={() =>
+                              setUploadingForId((cur) => (cur === ex.id ? null : ex.id))
+                            }
+                          >
+                            {uploadingForId === ex.id ? "Cancel" : "Add image"}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -202,3 +202,26 @@ Build in this order, after the server milestones each one depends on (table belo
 - **J-11b** Member opens their coach's profile from Me; an unlisted coach that isn't theirs returns 404.
 - **J-11c** Fake image, `.svg`, and 20 MB file are refused (400), and a phone JPEG with EXIF metadata comes back stripped of EXIF.
 - API tests for every new rule (`R-IM1` to `R-IM4`, `R-A3`, `R-M6`, `R-V7`).
+
+---
+
+## W10. Exercise images
+**Import & assets (one-off tool, committed)**
+- `server/cmd/exerciseimages` (standalone CLI, not part of `cmd/api`): queries wger (`https://wger.de/api/v2/`), filters strictly to CC0, CC BY, or CC BY-SA licences, matches the 60 shared exercises from `00003_seed_exercises.sql`, writes `docs/exercise-images/mapping.csv` (name, wger id, image URL, licence, author, source, confidence, status), reviews low-confidence matches, downloads accepted images, resizes to 800 px longest side as JPEG, and commits them to `web/public/exercise-images/<slug>.jpg`.
+- Original per-`muscle_group` SVG pictograms committed to `web/public/exercise-pictograms/<muscle_group>.svg` for any exercise without an image.
+
+**Server first**
+- Migration adding `image_path`, `image_image_id`, `image_author`, `image_license`, `image_license_url`, `image_source_url` to `exercises` and populating the matched shared exercises (R-EX1).
+- `PATCH /v1/exercises/{id} {image_id}` allowing the owning coach (own exercises) or admin (shared or own exercises) to attach a ready `exercise_image` (R-EX2).
+- `Exercise` and `PlanExercise.exercise` return `muscle_group`, resolved `image_url`, and all four credit fields (R-EX3).
+
+**Web (W-EX1 to W-EX3)**
+- Shared `ExerciseImage` thumbnail + lightbox modal with credit line `"Photo: <author>, <licence> (link), via wger (link)"`.
+- Thumbnails in Exercise library, Session editor picker, Session cards, Workout logger (larger), and History.
+- Credits page (`/app/credits`, `/coach/credits`) linked from Me and the coach sidebar.
+- "Add image" uploader (`purpose: "exercise_image"`) on coach's own exercises.
+
+**Done when**
+- **J-12** Member sees exercise images in a session and the workout logger and opens the credit lightbox.
+- **J-12b** Coach adds an image to their own exercise and sees it; attempting to change a shared exercise returns 403.
+- Server test verifies every shared exercise with an image has all five credit fields (`image_path`, `image_author`, `image_license`, `image_license_url`, `image_source_url`) populated.

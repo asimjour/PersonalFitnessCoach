@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Conditioning exercise pictogram">
+  <rect width="120" height="120" rx="14" fill="#F1F5F9"/>
+  <circle cx="72" cy="28" r="8" stroke="#1E293B" stroke-width="4"/>
+  <path d="M44 50L64 42L78 56L92 48" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M64 42L56 66L38 86M56 66L76 74L70 96" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M22 44H36M18 58H34M24 72H36" stroke="#0F766E" stroke-width="4" stroke-linecap="round"/>
+</svg>

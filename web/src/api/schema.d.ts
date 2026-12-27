@@ -501,6 +501,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/exercises/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Attach a ready exercise_image to an exercise (owner coach for own exercises, admin for shared) (R-EX2) */
+        patch: operations["patchExercise"];
+        trace?: never;
+    };
     "/v1/events": {
         parameters: {
             query?: never;
@@ -1340,6 +1357,11 @@ export interface components {
             equipment: string;
             /** Format: uuid */
             owner_coach_id: string | null;
+            image_url: string;
+            image_author: string;
+            image_license: string;
+            image_license_url: string;
+            image_source_url: string;
             /** Format: date-time */
             created_at: string;
         };
@@ -1402,6 +1424,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            muscle_group: string;
+            image_url: string;
+            image_author: string;
+            image_license: string;
+            image_license_url: string;
+            image_source_url: string;
         };
         PlanExercise: {
             /** Format: uuid */
@@ -2830,6 +2858,39 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    patchExercise: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    image_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated exercise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Exercise"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listEvents: {
