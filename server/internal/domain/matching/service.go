@@ -19,6 +19,9 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/profile"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
 const (
@@ -26,12 +29,13 @@ const (
 	inactivityThreshold = 7 * 24 * time.Hour
 )
 
-// Service implements coach directory, matching, invitations, and client listings (R-M1 to R-M5).
+// Service implements coach directory, matching, invitations, and client listings (R-M1 to R-M6).
 type Service struct {
 	pool       *pgxpool.Pool
 	clock      clock.Clock
 	publicURL  string
 	dispatcher *events.Dispatcher
+	store      storage.Store
 }
 
 // NewService constructs a matching domain service.
@@ -42,6 +46,17 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, publicURL string, dispatche
 		publicURL:  strings.TrimRight(strings.TrimSpace(publicURL), "/"),
 		dispatcher: dispatcher,
 	}
+}
+
+// SetStore attaches object storage so custom actor photos resolve to signed GET URLs (R-IM4).
+func (s *Service) SetStore(store storage.Store) {
+	s.store = store
+}
+
+// CoachProfileDetail is returned by GET /v1/coaches/{id} (R-M6).
+type CoachProfileDetail struct {
+	CoachCard
+	SupervisorName *string `json:"supervisor_name"`
 }
 
 // CoachCard is the public coach directory representation (docs/spec/05-api.md §5.2).
@@ -83,16 +98,17 @@ type ClientCheckInSummary struct {
 
 // ClientSummary summarizes an active coached client (docs/spec/05-api.md §5.2).
 type ClientSummary struct {
-	LinkID       string                `json:"link_id"`
-	Client       actors.ActorView      `json:"client"`
-	Coach        ClientCoachRef        `json:"coach"`
-	StartedAt    time.Time             `json:"started_at"`
-	LastActiveAt *time.Time            `json:"last_active_at"`
-	VisibleCount int32                 `json:"visible_count"`
-	HiddenCount  int32                 `json:"hidden_count"`
-	LastCheckIn  *ClientCheckInSummary `json:"last_check_in"`
-	LowQueue     bool                  `json:"low_queue"`
-	Inactive     bool                  `json:"inactive"`
+	LinkID            string                `json:"link_id"`
+	Client            actors.ActorView      `json:"client"`
+	Coach             ClientCoachRef        `json:"coach"`
+	StartedAt         time.Time             `json:"started_at"`
+	LastActiveAt      *time.Time            `json:"last_active_at"`
+	VisibleCount      int32                 `json:"visible_count"`
+	HiddenCount       int32                 `json:"hidden_count"`
+	LastCheckIn       *ClientCheckInSummary `json:"last_check_in"`
+	LowQueue          bool                  `json:"low_queue"`
+	Inactive          bool                  `json:"inactive"`
+	ProfileIncomplete bool                  `json:"profile_incomplete"`
 }
 
 // ClientSummaryPage is a cursor-paginated list of ClientSummary.
@@ -187,7 +203,7 @@ func (s *Service) ListCoaches(ctx context.Context, cursor string, limit int) (Co
 			ID:            db.UUIDString(r.ID),
 			Kind:          string(r.Kind),
 			DisplayName:   r.DisplayName,
-			PhotoURL:      r.PhotoUrl,
+			PhotoURL:      images.ResolveActorPhotoURL(ctx, s.store, s.clock, r.PhotoImageID, r.PhotoCustom, r.PhotoUrl),
 			Bio:           r.Bio,
 			Specialties:   specs,
 			ActiveClients: r.ActiveClients,
@@ -195,6 +211,64 @@ func (s *Service) ListCoaches(ctx context.Context, cursor string, limit int) (Co
 		})
 	}
 	return CoachCardPage{Items: items, NextCursor: nextCursor}, nil
+}
+
+// GetCoachProfile returns a single coach's full profile for any signed-in actor (R-M6).
+// Returns 404 unless the coach is listed (R-M1), is the caller's own current active coach,
+// is the caller themselves, or the caller is an admin.
+func (s *Service) GetCoachProfile(ctx context.Context, caller db.Actor, coachIDStr string) (CoachProfileDetail, error) {
+	coachID, err := db.ParseUUID(coachIDStr)
+	if err != nil {
+		return CoachProfileDetail{}, domain.ErrNotFound
+	}
+	q := db.New(s.pool)
+	card, err := q.GetCoachCardByID(ctx, coachID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return CoachProfileDetail{}, domain.ErrNotFound
+		}
+		return CoachProfileDetail{}, fmt.Errorf("load coach card: %w", err)
+	}
+	if card.Role != db.ActorRoleCoach {
+		return CoachProfileDetail{}, domain.ErrNotFound
+	}
+
+	isListed := card.AcceptingClients &&
+		card.ActiveClients < card.MaxClients &&
+		(card.Kind == db.ActorKindHuman || card.SupervisorID.Valid)
+
+	allowed := isListed || caller.Role == db.ActorRoleAdmin || caller.ID == card.ID
+	if !allowed && caller.Kind == db.ActorKindHuman {
+		if link, linkErr := q.GetActiveLinkByClient(ctx, caller.ID); linkErr == nil && link.CoachID == card.ID {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return CoachProfileDetail{}, domain.ErrNotFound
+	}
+
+	specs := card.Specialties
+	if specs == nil {
+		specs = []string{}
+	}
+	var supName *string
+	if card.Kind == db.ActorKindAgent && strings.TrimSpace(card.SupervisorDisplayName) != "" {
+		n := card.SupervisorDisplayName
+		supName = &n
+	}
+	return CoachProfileDetail{
+		CoachCard: CoachCard{
+			ID:            db.UUIDString(card.ID),
+			Kind:          string(card.Kind),
+			DisplayName:   card.DisplayName,
+			PhotoURL:      images.ResolveActorPhotoURL(ctx, s.store, s.clock, card.PhotoImageID, card.PhotoCustom, card.PhotoUrl),
+			Bio:           card.Bio,
+			Specialties:   specs,
+			ActiveClients: card.ActiveClients,
+			MaxClients:    card.MaxClients,
+		},
+		SupervisorName: supName,
+	}, nil
 }
 
 // PickOrAutoAssign links a client to a chosen coach or the least-loaded eligible coach (R-M2, R-M4).
@@ -351,7 +425,7 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 		return actors.LinkView{}, err
 	}
 	s.dispatcher.Dispatch(ctx, emitted)
-	return toLinkView(resultLink, coachActor, caller), nil
+	return s.toLinkView(ctx, resultLink, coachActor, caller), nil
 }
 
 // PatchCoachProfile updates a coach's own profile settings.
@@ -445,10 +519,13 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 	}
 
 	linkIDs := make([]pgtype.UUID, 0, len(rows))
+	clientIDs := make([]pgtype.UUID, 0, len(rows))
 	for _, r := range rows {
 		linkIDs = append(linkIDs, r.LinkID)
+		clientIDs = append(clientIDs, r.ClientID)
 	}
 	latestCheckIns := make(map[string]*ClientCheckInSummary, len(rows))
+	latestProfiles := make(map[string]db.ClientProfileVersion, len(rows))
 	if len(linkIDs) > 0 {
 		ciRows, err := q.ListLatestCheckInsForLinks(ctx, linkIDs)
 		if err != nil {
@@ -470,27 +547,41 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 				CreatedAt:    ci.CreatedAt.Time.UTC(),
 			}
 		}
+
+		profRows, err := q.ListLatestClientProfileVersionsByClientIDs(ctx, clientIDs)
+		if err != nil {
+			return ClientSummaryPage{}, fmt.Errorf("load latest client profiles: %w", err)
+		}
+		for _, pv := range profRows {
+			latestProfiles[db.UUIDString(pv.ClientID)] = pv
+		}
 	}
 
 	inactiveCutoff := now.Add(-inactivityThreshold)
 	items := make([]ClientSummary, 0, len(rows))
 	for _, r := range rows {
 		linkIDStr := db.UUIDString(r.LinkID)
+		clientIDStr := db.UUIDString(r.ClientID)
 		startedAt := r.StartedAt.Time.UTC()
 		lastActive := db.TimePtr(r.ClientLastActiveAt)
 		activityAnchor := startedAt
 		if lastActive != nil {
 			activityAnchor = *lastActive
 		}
+		var profPtr *db.ClientProfileVersion
+		if pv, ok := latestProfiles[clientIDStr]; ok {
+			pvCopy := pv
+			profPtr = &pvCopy
+		}
 		items = append(items, ClientSummary{
 			LinkID: linkIDStr,
 			Client: actors.ActorView{
-				ID:           db.UUIDString(r.ClientID),
+				ID:           clientIDStr,
 				Kind:         string(r.ClientKind),
 				Role:         string(r.ClientRole),
 				DisplayName:  r.ClientDisplayName,
 				Email:        r.ClientEmail,
-				PhotoURL:     r.ClientPhotoUrl,
+				PhotoURL:     images.ResolveActorPhotoURL(ctx, s.store, s.clock, r.ClientPhotoImageID, r.ClientPhotoCustom, r.ClientPhotoUrl),
 				UnitPref:     string(r.ClientUnitPref),
 				Timezone:     r.ClientTimezone,
 				LastActiveAt: lastActive,
@@ -501,13 +592,14 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 				DisplayName: r.CoachDisplayName,
 				Kind:        string(r.CoachKind),
 			},
-			StartedAt:    startedAt,
-			LastActiveAt: lastActive,
-			VisibleCount: r.VisibleCount,
-			HiddenCount:  r.HiddenCount,
-			LastCheckIn:  latestCheckIns[linkIDStr],
-			LowQueue:     r.HiddenCount == 0,
-			Inactive:     !activityAnchor.After(inactiveCutoff),
+			StartedAt:         startedAt,
+			LastActiveAt:      lastActive,
+			VisibleCount:      r.VisibleCount,
+			HiddenCount:       r.HiddenCount,
+			LastCheckIn:       latestCheckIns[linkIDStr],
+			LowQueue:          r.HiddenCount == 0,
+			Inactive:          !activityAnchor.After(inactiveCutoff),
+			ProfileIncomplete: profile.IsIncomplete(profPtr),
 		})
 	}
 	return ClientSummaryPage{Items: items, NextCursor: nextCursor}, nil
@@ -532,7 +624,7 @@ func (s *Service) GetLink(ctx context.Context, caller db.Actor, linkIDStr string
 	if err != nil {
 		return actors.LinkView{}, fmt.Errorf("load link client: %w", err)
 	}
-	return toLinkView(res.Link, coach, client), nil
+	return s.toLinkView(ctx, res.Link, coach, client), nil
 }
 
 // CreateInvitation generates a single-use 14-day invitation token for a coach (R-M3).
@@ -649,7 +741,7 @@ func (s *Service) GetInvitation(ctx context.Context, token string) (InvitationDe
 			ID:            db.UUIDString(card.ID),
 			Kind:          string(card.Kind),
 			DisplayName:   card.DisplayName,
-			PhotoURL:      card.PhotoUrl,
+			PhotoURL:      images.ResolveActorPhotoURL(ctx, s.store, s.clock, card.PhotoImageID, card.PhotoCustom, card.PhotoUrl),
 			Bio:           card.Bio,
 			Specialties:   specs,
 			ActiveClients: card.ActiveClients,
@@ -802,7 +894,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 		return actors.LinkView{}, err
 	}
 	s.dispatcher.Dispatch(ctx, emitted)
-	return toLinkView(resultLink, coachActor, caller), nil
+	return s.toLinkView(ctx, resultLink, coachActor, caller), nil
 }
 
 func (s *Service) toInvitationView(inv db.Invitation) InvitationView {
@@ -822,11 +914,11 @@ func (s *Service) toInvitationView(inv db.Invitation) InvitationView {
 	}
 }
 
-func toLinkView(link db.CoachClient, coach, client db.Actor) actors.LinkView {
+func (s *Service) toLinkView(ctx context.Context, link db.CoachClient, coach, client db.Actor) actors.LinkView {
 	return actors.LinkView{
 		ID:        db.UUIDString(link.ID),
-		Coach:     actors.ToActorView(coach),
-		Client:    actors.ToActorView(client),
+		Coach:     actors.ToActorViewWithStore(ctx, s.store, s.clock, coach),
+		Client:    actors.ToActorViewWithStore(ctx, s.store, s.clock, client),
 		Status:    string(link.Status),
 		Source:    string(link.Source),
 		StartedAt: link.StartedAt.Time.UTC(),

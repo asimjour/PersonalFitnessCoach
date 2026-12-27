@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { useLinkProfileQuery } from "../api/queries/profile";
 import { useMySessionsQuery } from "../api/queries/sessions";
 import { useServerTimeQuery } from "../api/queries/time";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
+import { ExerciseImage } from "../components/ExerciseImage";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { formatRelativeTime } from "../lib/format";
 import { isSessionUpdatedByCoach } from "../lib/storage";
@@ -13,8 +15,10 @@ import ui from "../styles/ui.module.css";
 export function MemberTodayPage() {
   const { me } = useAuth();
   const hasLink = Boolean(me?.link);
+  const linkId = me?.link?.id ?? "";
   const sessionsQuery = useMySessionsQuery(hasLink);
   const timeQuery = useServerTimeQuery(hasLink);
+  const profileQuery = useLinkProfileQuery(linkId, hasLink);
 
   if (!me?.link) {
     return <ChooseCoachPage />;
@@ -22,6 +26,8 @@ export function MemberTodayPage() {
 
   const coach = me.link.coach;
   const serverNow = timeQuery.data ? new Date(timeQuery.data.now) : new Date();
+  const missingCount = profileQuery.data?.missing_fields.length ?? 0;
+  const completedSteps = Math.max(0, 8 - missingCount);
 
   return (
     <div className={ui.stack}>
@@ -32,6 +38,22 @@ export function MemberTodayPage() {
           {coach.kind === "agent" ? " (AI coach)" : ""}
         </span>
       </div>
+
+      {profileQuery.data && missingCount > 0 && (
+        <section className={ui.card} aria-label="Finish your profile">
+          <div className={ui.rowBetween}>
+            <div>
+              <strong>Finish your profile ({completedSteps} of 8)</strong>
+              <p className={ui.muted} style={{ margin: "var(--space-1) 0 0" }}>
+                Share a few more details so your coach can tailor your sessions.
+              </p>
+            </div>
+            <Link to="/app/about-me" className={ui.primaryButton}>
+              Continue
+            </Link>
+          </div>
+        </section>
+      )}
 
       {sessionsQuery.data?.next_reveal_at && (
         <p className={ui.bannerSuccess} role="status">
@@ -84,6 +106,24 @@ export function MemberTodayPage() {
                     Open
                   </Link>
                 </div>
+
+                {session.exercises.length > 0 && (
+                  <div className={ui.row} style={{ flexWrap: "wrap" }}>
+                    {session.exercises.slice(0, 4).map((pe) => (
+                      <ExerciseImage
+                        key={pe.id}
+                        name={pe.exercise.name}
+                        muscleGroup={pe.exercise.muscle_group}
+                        imageUrl={pe.exercise.image_url}
+                        imageAuthor={pe.exercise.image_author}
+                        imageLicense={pe.exercise.image_license}
+                        imageLicenseUrl={pe.exercise.image_license_url}
+                        imageSourceUrl={pe.exercise.image_source_url}
+                        size="sm"
+                      />
+                    ))}
+                  </div>
+                )}
 
                 {session.notes && <p style={{ margin: 0 }}>{session.notes}</p>}
                 <ProvenanceBadge provenance={session.provenance} />

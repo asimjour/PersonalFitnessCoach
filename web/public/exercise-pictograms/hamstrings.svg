@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Hamstrings exercise pictogram">
+  <rect width="120" height="120" rx="14" fill="#F1F5F9"/>
+  <circle cx="38" cy="38" r="8" stroke="#1E293B" stroke-width="4"/>
+  <path d="M44 45L68 52L64 96" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M50 47L48 80" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M68 58L66 80" stroke="#0F766E" stroke-width="7" stroke-linecap="round"/>
+  <path d="M40 82H56" stroke="#1E293B" stroke-width="5" stroke-linecap="round"/>
+</svg>

@@ -91,3 +91,24 @@ export function isSessionUpdatedByCoach(sessionId: string): boolean {
   }
   return new Date(updated).getTime() > new Date(opened).getTime();
 }
+
+/**
+ * Removes all Spotter "last seen" (W-E3) and workout-draft (W-M1) keys from localStorage
+ * on sign-out (W-A6), leaving any unrelated keys untouched.
+ */
+export function clearAppLocalStorage(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && (key.startsWith(LAST_SEEN_PREFIX) || key.startsWith(WORKOUT_DRAFT_PREFIX))) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}

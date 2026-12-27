@@ -50,6 +50,8 @@ SELECT
   a.kind,
   a.display_name,
   a.photo_url,
+  a.photo_image_id,
+  a.photo_custom,
   a.created_at,
   cp.bio,
   cp.specialties,
@@ -106,14 +108,18 @@ SELECT
   a.role,
   a.display_name,
   a.photo_url,
+  a.photo_image_id,
+  a.photo_custom,
   cp.bio,
   cp.specialties,
   cp.accepting_clients,
   cp.max_clients,
   cp.supervisor_id,
+  COALESCE(sup.display_name, '')::text AS supervisor_display_name,
   COALESCE(ac.active_clients, 0)::integer AS active_clients
 FROM actors a
 JOIN coach_profiles cp ON cp.actor_id = a.id
+LEFT JOIN actors sup ON sup.id = cp.supervisor_id
 LEFT JOIN (
   SELECT coach_id, count(*)::integer AS active_clients
   FROM coach_clients
@@ -154,6 +160,8 @@ SELECT
   c.display_name AS client_display_name,
   c.email AS client_email,
   c.photo_url AS client_photo_url,
+  c.photo_image_id AS client_photo_image_id,
+  c.photo_custom AS client_photo_custom,
   c.unit_pref AS client_unit_pref,
   c.timezone AS client_timezone,
   c.last_active_at AS client_last_active_at,

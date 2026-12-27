@@ -5,7 +5,7 @@ These rules are binding. Each has an id (for example **R-Q3**) so tests and code
 ## 4.1 Authentication
 - **R-A1** Every `/v1` request needs `Authorization: Bearer <token>`. Missing or invalid → 401 `unauthenticated`.
 - **R-A2** A token starting with `spk_` is an **agent API key**. Format: `spk_<prefix>_<secret>`, where `prefix` is 8 and `secret` 32 URL-safe random characters. Look up by prefix, compare the SHA-256 of the whole key in constant time, reject if revoked. Update `last_used_at` at most once per minute.
-- **R-A3** Any other token is a **Firebase ID token** (or a dev token when dev auth is on). On the first valid sign-in, create a `human` actor with role `client` from the token's uid, email, name and picture. On later sign-ins, update email and photo; keep a display name the user has changed.
+- **R-A3** Any other token is a **Firebase ID token** (or a dev token when dev auth is on). On the first valid sign-in, create a `human` actor with role `client` from the token's uid, email, name and picture. On later sign-ins, update email; update `photo_url` only while `photo_custom` is `false`; keep a display name the user has changed.
 - **R-A4** The full key is returned once, at creation. Only the prefix is shown afterwards.
 
 ## 4.2 Roles
@@ -57,6 +57,7 @@ For an actor and a coaching link, the **relation** is the first that matches:
 - **R-M3** Invitations: a coach creates single-use tokens valid 14 days. Accepting one links the client even if the coach is not accepting new clients. Accepting your own used invitation again is a no-op; anyone else gets 409; expired gets 410.
 - **R-M4** Linking ends the client's previous active link (`status = ended`, `ended_at`). Re-linking to the current coach is a no-op.
 - **R-M5** Linking emits `link.started`; ending emits `link.ended`.
+- **R-M6** `GET /v1/coaches/{id}` returns `CoachProfileDetail` (`CoachCard` fields plus `supervisor_name` for AI coaches) for any signed-in actor, only when the coach is listed (R-M1), is the caller's own current active coach, is the caller themselves, or the caller is an admin. Otherwise returns 404.
 
 ## 4.6 Session queue
 Definitions for one active link at time *now*:
@@ -124,6 +125,8 @@ Rules:
 - **R-CP3** Clients cannot write `summary` (403 if present).
 - **R-CP4** Writes carry `base_version`. If it is not the latest, return 409 so the writer can reload (prevents an agent overwriting a coach's edit).
 - **R-CP5** Emits `profile.updated` with the new version number.
+- **R-CP6** Structured intake fields on `client_profile_versions` (`about`, `experience_level`, `training_focus`, `injury_areas`, `days_per_week`, `session_minutes`, `current_routine`) are optional and carried forward by R-CP2. Server validates every value: `experience_level` in `"", "beginner", "intermediate", "advanced"`; every entry in `training_focus` in `"strength", "muscle_gain", "fat_loss", "endurance", "mobility", "sport_performance", "general_health", "injury_recovery"` (deduplicated); every entry in `injury_areas` in the R-L4 body-area list (deduplicated); `days_per_week` in `0..7` (or `null`); `session_minutes` in `10..240` (or `null`). Invalid values return `400 bad_request`. Members can write every intake field except `summary` (R-CP3).
+- **R-CP7** `GET /v1/profile/options` returns the server-defined option lists with display labels (`experience_levels`, `training_focuses`, `injury_areas`). `GET /v1/links/{link_id}/profile` (and `PATCH` responses) include `missing_fields`, listing which of the 8 intake steps (`about`, `experience_level`, `training_focus`, `goals`, `injuries`, `current_routine`, `equipment`, `schedule`) are still empty. `GET /v1/clients` includes `profile_incomplete: boolean` (`len(missing_fields) > 0`).
 
 ## 4.12 Videos
 - **R-V1** `POST /v1/videos` (client) with a device id, `content_type` in `video/mp4` or `video/quicktime`, `duration_ms` ≤ 180000, `size_bytes` ≤ 500 MB: creates a `pending` video (stored as `.mp4` or `.mov` with matching `Content-Type`) and returns a signed resumable upload URL valid 1 hour.
@@ -150,3 +153,18 @@ Rules:
 
 ## 4.16 Progress
 - **R-PR1** `GET /v1/links/{link_id}/progress?exercise_id=` returns per day: best set weight, best estimated 1RM (Epley: `w × (1 + reps/30)` for reps ≤ 12), total volume (Σ reps × weight), plus all-time personal records (heaviest weight, best estimated 1RM, most reps at a given weight).
+
+## 4.17 Images and profile photos (W9)
+- **R-IM1** `POST /v1/images` accepts `{id, purpose: "actor_photo"|"exercise_image", content_type: "image/jpeg"|"image/png"|"image/webp", size_bytes}` with `1 <= size_bytes <= 10 MB` (idempotent per R-I1). No SVG is ever accepted. Returns a signed single-`PUT` upload URL to `images/incoming/<id>`.
+- **R-IM2** `POST /v1/images/{id}/complete` (owner or admin) checks the incoming object exists and matches `size_bytes`, decodes it as JPEG, PNG or WebP (rejecting fake/non-image files or dimensions > 6000×6000 with 400), resizes preserving aspect ratio to longest side ≤ 1024 px (`actor_photo`) or ≤ 800 px (`exercise_image`), re-encodes as baseline JPEG quality 85 (stripping all EXIF/GPS metadata), writes `images/<id>.jpg`, deletes `images/incoming/<id>`, and marks the image `ready`.
+- **R-IM3** Signed GET URLs for `images/<id>.jpg` expire at the next full hour plus one hour (`Truncate(Hour) + 2h`, with GCS `StartTime = Truncate(Hour)`), producing a stable cacheable URL within each hour. The 180-day video retention job (R-V7) and bucket lifecycle rule (`matchesPrefix: ["videos/"]`) never delete `images/`.
+- **R-IM4** `PUT /v1/me/photo {image_id}` sets a human actor's custom photo (`photo_image_id`, `photo_custom = true`) from their own `ready` `actor_photo` image; `DELETE /v1/me/photo` clears `photo_image_id` and sets `photo_custom = false` to restore the Firebase/Google photo. `PUT /v1/admin/actors/{id}/photo {image_id}` (admin only) sets an AI coach's photo. Every `photo_url` returned by the API resolves to the signed GET URL when a custom photo is set.
+
+## 4.11 Exercise images (W10)
+- **R-EX1** Shared library exercise images come only from wger (`https://wger.de/api/v2/`) under CC0, CC BY, or CC BY-SA licences (any version), resized to at most 800 px on the longest side as JPEG and committed under `web/public/exercise-images/<slug>.jpg`. Every shared exercise with a non-empty `image_path` must have all five credit fields populated (`image_path`, `image_author`, `image_license`, `image_license_url`, `image_source_url`).
+- **R-EX2** `PATCH /v1/exercises/{id} {image_id}` attaches a `ready` image with `purpose = "exercise_image"` to an exercise:
+  - For a coach-owned exercise (`owner_coach_id IS NOT NULL`), only the owning coach (or an admin) may set its image; any other actor receives `403`.
+  - For a shared exercise (`owner_coach_id IS NULL`), only an admin may change its image; coaches and clients receive `403`.
+  - The referenced image must be `ready`, have `purpose = "exercise_image"`, and be owned by the caller (or any owner when called by an admin); otherwise `400`/`404`.
+  - Setting `image_id` via `PATCH` clears `image_path` and credit fields for that exercise so the signed URL for `image_image_id` is served instead.
+- **R-EX3** Everywhere an exercise is returned (`Exercise` and `PlanExercise.exercise`), the server returns `muscle_group`, resolved `image_url` (hourly-cached signed GET URL when `image_image_id` is set, otherwise `image_path`), and `image_author`, `image_license`, `image_license_url`, `image_source_url`. When `image_url` is empty, the browser renders a built-in original SVG pictogram keyed by `muscle_group`.

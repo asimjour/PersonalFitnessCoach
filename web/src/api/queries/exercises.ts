@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, unwrapApiResponse } from "../client";
 import type { components, operations } from "../schema.d.ts";
+import { sessionsKeys } from "./sessions";
 
 export type Exercise = components["schemas"]["Exercise"];
 export type ExercisePage = components["schemas"]["ExercisePage"];
@@ -34,6 +35,31 @@ export function useCreateExerciseMutation() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: exercisesKeys.all });
+    },
+  });
+}
+
+export function usePatchExerciseImageMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      exerciseId,
+      imageId,
+    }: {
+      exerciseId: string;
+      imageId: string;
+    }): Promise<Exercise> => {
+      const result = await apiClient.PATCH("/v1/exercises/{id}", {
+        params: { path: { id: exerciseId } },
+        body: { image_id: imageId },
+      });
+      return unwrapApiResponse(result);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: exercisesKeys.all });
+      void queryClient.invalidateQueries({ queryKey: sessionsKeys.mine });
+      void queryClient.invalidateQueries({ queryKey: ["links"] });
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
     },
   });
 }

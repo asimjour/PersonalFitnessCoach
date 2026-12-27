@@ -20,6 +20,8 @@ CREATE TYPE draft_kind      AS ENUM ('message', 'video_comment', 'session_create
 CREATE TYPE draft_status    AS ENUM ('pending', 'approved', 'rejected', 'superseded');
 CREATE TYPE escalation_reason AS ENUM ('pain', 'health', 'meeting', 'agent_request');
 CREATE TYPE escalation_status AS ENUM ('open', 'acknowledged', 'resolved');
+CREATE TYPE image_purpose     AS ENUM ('actor_photo', 'exercise_image');
+CREATE TYPE image_status      AS ENUM ('pending', 'ready', 'failed');
 ```
 
 ## 3.2 Provenance columns
@@ -40,9 +42,11 @@ CREATE TABLE actors (
   kind          actor_kind NOT NULL,
   role          actor_role NOT NULL DEFAULT 'client',
   display_name  text NOT NULL,
-  email         text NOT NULL DEFAULT '',
-  photo_url     text NOT NULL DEFAULT '',
-  firebase_uid  text UNIQUE,                       -- humans only
+  email          text NOT NULL DEFAULT '',
+  photo_url      text NOT NULL DEFAULT '',
+  photo_image_id uuid REFERENCES images(id),
+  photo_custom   boolean NOT NULL DEFAULT false,
+  firebase_uid   text UNIQUE,                      -- humans only
   unit_pref     unit_pref NOT NULL DEFAULT 'kg',
   timezone      text NOT NULL DEFAULT 'UTC',
   last_active_at timestamptz,                      -- updated on client activity (logs, check-ins, messages)
@@ -121,12 +125,18 @@ CREATE TABLE clock_offset (                        -- controllable clock (local/
 ## 3.4 Exercises and plans
 ```sql
 CREATE TABLE exercises (
-  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name           text NOT NULL,
-  description    text NOT NULL DEFAULT '',
-  muscle_group   text NOT NULL DEFAULT '',
-  equipment      text NOT NULL DEFAULT '',
-  owner_coach_id uuid REFERENCES actors(id),        -- NULL = shared library
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name              text NOT NULL,
+  description       text NOT NULL DEFAULT '',
+  muscle_group      text NOT NULL DEFAULT '',
+  equipment         text NOT NULL DEFAULT '',
+  owner_coach_id    uuid REFERENCES actors(id),        -- NULL = shared library
+  image_path        text NOT NULL DEFAULT '',          -- static asset path for shared library (e.g. /exercise-images/<slug>.jpg)
+  image_image_id    uuid REFERENCES images(id),        -- custom uploaded exercise_image (W10)
+  image_author      text NOT NULL DEFAULT '',
+  image_license     text NOT NULL DEFAULT '',
+  image_license_url text NOT NULL DEFAULT '',
+  image_source_url  text NOT NULL DEFAULT '',
   created_at, updated_at
 );
 CREATE UNIQUE INDEX exercises_shared_name ON exercises(lower(name)) WHERE owner_coach_id IS NULL;
@@ -197,15 +207,22 @@ CREATE TABLE check_ins (
 ## 3.6 Client profile (versioned, append-only)
 ```sql
 CREATE TABLE client_profile_versions (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  client_id    uuid NOT NULL REFERENCES actors(id),
-  version      integer NOT NULL,                     -- 1, 2, 3 … per client
-  goals        text NOT NULL DEFAULT '',
-  injuries     text NOT NULL DEFAULT '',
-  equipment    text NOT NULL DEFAULT '',
-  schedule     text NOT NULL DEFAULT '',
-  preferences  text NOT NULL DEFAULT '',
-  summary      text NOT NULL DEFAULT '',
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id        uuid NOT NULL REFERENCES actors(id),
+  version          integer NOT NULL,                     -- 1, 2, 3 … per client
+  about            text NOT NULL DEFAULT '',
+  experience_level text NOT NULL DEFAULT '' CHECK (experience_level IN ('', 'beginner', 'intermediate', 'advanced')),
+  training_focus   text[] NOT NULL DEFAULT '{}',
+  injury_areas     text[] NOT NULL DEFAULT '{}',         -- R-L4 body-area list
+  days_per_week    integer CHECK (days_per_week IS NULL OR (days_per_week BETWEEN 0 AND 7)),
+  session_minutes  integer CHECK (session_minutes IS NULL OR (session_minutes BETWEEN 10 AND 240)),
+  current_routine  text NOT NULL DEFAULT '',
+  goals            text NOT NULL DEFAULT '',
+  injuries         text NOT NULL DEFAULT '',
+  equipment        text NOT NULL DEFAULT '',
+  schedule         text NOT NULL DEFAULT '',
+  preferences      text NOT NULL DEFAULT '',
+  summary          text NOT NULL DEFAULT '',
   -- provenance columns (§3.2)
   created_at,
   UNIQUE (client_id, version)
@@ -273,6 +290,20 @@ CREATE TABLE meetings (
   scheduled_at    timestamptz,
   meet_url        text,                              -- must start with https://meet.google.com/
   handled_by      uuid REFERENCES actors(id),
+  created_at, updated_at
+);
+
+CREATE TABLE images (
+  id            uuid PRIMARY KEY,                    -- client-generated (R-I1)
+  owner_id      uuid NOT NULL REFERENCES actors(id),
+  purpose       image_purpose NOT NULL,
+  status        image_status NOT NULL DEFAULT 'pending',
+  content_type  text NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  size_bytes    bigint NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+  incoming_path text NOT NULL,
+  storage_path  text NOT NULL DEFAULT '',
+  width         integer NOT NULL DEFAULT 0,
+  height        integer NOT NULL DEFAULT 0,
   created_at, updated_at
 );
 ```

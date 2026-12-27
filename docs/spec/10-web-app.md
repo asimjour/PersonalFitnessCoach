@@ -74,6 +74,8 @@ web/
   - `admin` → a page that says which CLI commands to use (or the admin view, if W7 is built).
 - **W-A4** Routes a role cannot use redirect to that role's home. This is navigation only; the server still enforces every permission.
 - **W-A5** `/invite/:token` works signed out: it asks the user to sign in, then shows the invitation (`GET /v1/invitations/{token}`) and an Accept button. Expired (410) and used (409) invitations show a clear message.
+- **W-A6** Sign-out clears the session token, TanStack Query cache, and this app's `localStorage` keys (`spotter:last-seen:*` and `spotter:workout-draft:*`), leaving unrelated keys untouched.
+- **W-P1** Web routes are code-split per route with `React.lazy` so the main entry bundle stays under 500 kB minified.
 
 ## 10.6 Member view (phone)
 Bottom tabs: **Today**, **History**, **Videos**, **Chat**, **Me**.
@@ -97,6 +99,7 @@ Bottom tabs: **Today**, **History**, **Videos**, **Chat**, **Me**.
 - **W-M2 Every create that accepts a client id sends one.** Session logs, set logs, check-ins, videos, video threads, messages and comments get a UUID v4 generated before the first attempt, and retries reuse it. A 409 on retry means the content differs; show an error and reload.
 - **W-M3 Units.** The API is always kg. The member's `unit_pref` controls display and input: 1 kg = 2.20462 lb, shown with one decimal, trailing ".0" dropped. Coaches see weights in their own `unit_pref`.
 - **W-M4 Hidden things stay hidden.** The member view never asks for hidden sessions or drafts. If a link it holds returns 404 (for example a session that is no longer visible), it shows "This is no longer available" and goes back.
+- **W-M5 Guided "About me" intake (W8).** `/app/about-me` presents one question per screen across 8 steps (About you, Experience level, Focus, Goals, Injuries, Current routine, Equipment, Schedule & preferences), using option lists from `GET /v1/profile/options`, with a progress bar, Back, Skip, and Next. Before step 1, a one-line notice explains that the member's coach will see these answers. Each step saves immediately via partial `PATCH /v1/links/{link_id}/profile` (`base_version`) so leaving and returning resumes at the first missing step. Starts after a member first gets a coach (with "Later" allowed); Today shows `"Finish your profile (n of 8)"` while `missing_fields` is non-empty; Me offers `"Edit my profile"` to reopen on any step.
 
 ## 10.7 Coach view (laptop)
 Sidebar: **Today** (briefing), **Clients**, **Videos**, **Drafts** (human coaches with an assistant), **Escalations**, **Exercises**, **Profile**, **Invitations**.
@@ -121,6 +124,22 @@ Sidebar: **Today** (briefing), **Clients**, **Videos**, **Drafts** (human coache
 
 - **W-C1** Buttons for actions the coach's relation cannot do are not shown (for example Decide drafts for an AI coach's supervisor). This mirrors R-X3 for convenience only; the server decides.
 - **W-C2** When the coach is looking at an AI coach's client as supervisor, the client header says "Coached by Max (AI coach), you supervise".
+- **W-C3 Client brief (W8).** Each client's Profile tab opens with a readable "Client brief" card above the editor and version history. The Session editor includes a collapsible "Client brief" side panel with injury areas always visible at the top. The Clients table marks clients with `profile_incomplete`.
+- **W-PH1 Avatars everywhere (W9).** A shared `Avatar` component renders an actor's `photo_url` (or initials on a deterministic high-contrast color derived from `id`) everywhere a person appears: coach cards, coach profile page, invitation page, clients list, client detail header, chat (both sides), video comments, briefing, and admin page.
+- **W-PH2 Coach profile & photo upload (W9).** Members can open `/app/coaches/:coachId` from Choose a coach or Me → My coach to view a coach's full profile (large photo, AI coach label, supervisor name, bio, specialties, Pick button). Coaches on `/coach/profile` and members on `/app/me` can crop a square photo in the browser, preview, upload through `/v1/images`, and revert with "Use my Google photo".
+- **W-PH3 Admin AI coach photo (W9).** Each AI coach row on `/admin` allows uploading and assigning a custom photo via `PUT /v1/admin/actors/{id}/photo`.
+- **W-EX1 Exercise thumbnails & pictogram fallback (W10).** A shared `ExerciseImage` component displays an exercise's `image_url` or an original per-`muscle_group` SVG pictogram when no photo is set. Thumbnails appear in the exercise library, the session editor picker, session cards, the workout logger (larger), and history.
+- **W-EX2 Image lightbox & attribution (W10).** Tapping an exercise image opens a large modal view showing the credit line `"Photo: <author>, <licence> (link), via wger (link)"` whenever credit metadata is present.
+- **W-EX3 Credits page & coach custom exercise images (W10).** A Credits page (`/app/credits` linked from Me, `/coach/credits` linked from the coach sidebar) lists every shared exercise image with its attribution links. In the coach Exercises library, each coach-owned exercise has an "Add image" uploader (`purpose: "exercise_image"`) calling `PATCH /v1/exercises/{id}`; shared exercises do not show the upload action for non-admin coaches.
+
+## 10.7a Admin view (W7)
+- **W-AD1** `/admin` is available to the `admin` role and uses only the existing admin endpoints (`05-api.md`):
+  - Lists actors with role and kind filters (`GET /v1/admin/actors`).
+  - Promotes/changes human roles (`client`, `coach`, `admin`) via `POST /v1/admin/actors/{id}/role`.
+  - Creates AI coach (`role: "coach"`) or assistant (`role: "none"`) agents via `POST /v1/admin/agents`, displaying the full API key **once** with a Copy button and warning; reloading shows only key prefixes (`api_keys`, R-A4).
+  - Issues additional keys (`POST /v1/admin/agents/{id}/keys`) and revokes keys (`DELETE /v1/admin/keys/{key_id}`).
+  - Assigns an AI coach's human supervisor (`PUT /v1/admin/coaches/{id}/supervisor`).
+  - Links and unlinks assistant agents to human coaches (`POST /v1/admin/assistants`, `DELETE /v1/admin/assistants/{assistant_id}/{coach_id}`).
 
 ## 10.8 Live updates (polling the event feed)
 - **W-E1** One poller per signed-in tab calls `GET /v1/events?after=<cursor>` every 10 seconds while the tab is visible, and every 60 seconds while hidden. It starts from `GET /v1/events/cursor` (the current head, added in W0) so it never replays history.

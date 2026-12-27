@@ -6,12 +6,14 @@ import { meKeys } from "./me";
 export type CoachCard = components["schemas"]["CoachCard"];
 export type CoachCardPage = components["schemas"]["CoachCardPage"];
 export type CoachProfile = components["schemas"]["CoachProfile"];
+export type CoachProfileDetail = components["schemas"]["CoachProfileDetail"];
 export type PatchCoachProfileRequest = NonNullable<
   operations["patchCoachProfile"]["requestBody"]
 >["content"]["application/json"];
 
 export const coachesKeys = {
   all: ["coaches"] as const,
+  detail: (coachId: string) => ["coaches", coachId] as const,
 };
 
 export function useCoachesQuery(enabled = true) {
@@ -24,6 +26,19 @@ export function useCoachesQuery(enabled = true) {
       return unwrapApiResponse(result);
     },
     enabled,
+  });
+}
+
+export function useCoachProfileQuery(coachId: string, enabled = true) {
+  return useQuery({
+    queryKey: coachesKeys.detail(coachId),
+    queryFn: async (): Promise<CoachProfileDetail> => {
+      const result = await apiClient.GET("/v1/coaches/{id}", {
+        params: { path: { id: coachId } },
+      });
+      return unwrapApiResponse(result);
+    },
+    enabled: enabled && coachId.length > 0,
   });
 }
 

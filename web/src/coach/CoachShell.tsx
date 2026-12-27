@@ -17,6 +17,7 @@ const COACH_NAV_ITEMS: CoachNavItem[] = [
   { to: "/coach/exercises", label: "Exercises" },
   { to: "/coach/profile", label: "Profile" },
   { to: "/coach/invitations", label: "Invitations" },
+  { to: "/coach/credits", label: "Credits" },
 ];
 
 export function CoachShell() {

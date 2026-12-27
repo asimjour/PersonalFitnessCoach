@@ -314,6 +314,8 @@ test("J-7 AI coach with supervisor: member picks AI coach Max, sees Max (AI coac
     await expect(maxCard).toBeVisible();
     await expect(maxCard.getByText("AI coach")).toBeVisible();
     await maxCard.getByRole("button", { name: `Pick ${maxName}` }).click();
+    await expect(memberPage).toHaveURL(/\/app\/about-me/);
+    await memberPage.getByRole("button", { name: "Later" }).click();
     await expect(memberPage.getByRole("heading", { name: "Today" })).toBeVisible();
 
     // Stub agent acts as Max -> creates 5 template sessions & welcome message.

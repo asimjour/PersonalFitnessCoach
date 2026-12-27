@@ -102,7 +102,8 @@ test("W6 Polish: 360px member screens have zero horizontal scroll, valid web man
     ];
     for (const route of memberRoutes) {
       await memberPage.goto(route);
-      await expect(memberPage.locator("main")).toBeVisible();
+      await expect(memberPage.locator('main:not([aria-busy="true"])')).toBeVisible();
+      await expect(memberPage.locator('[aria-busy="true"]')).toHaveCount(0);
       await expectNoHorizontalScroll(memberPage, `360px ${route}`);
       await expectAccessible(memberPage, `W6 360px ${route}`);
     }
@@ -124,7 +125,8 @@ test("W6 Polish: 360px member screens have zero horizontal scroll, valid web man
     ];
     for (const route of coachRoutes) {
       await coachPage.goto(route);
-      await expect(coachPage.locator("main")).toBeVisible();
+      await expect(coachPage.locator('main:not([aria-busy="true"])')).toBeVisible();
+      await expect(coachPage.locator('[aria-busy="true"]')).toHaveCount(0);
       await coachPage.keyboard.press("Tab");
       const focusedTag = await coachPage.evaluate(() => document.activeElement?.tagName ?? "");
       expect(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA"]).toContain(focusedTag);

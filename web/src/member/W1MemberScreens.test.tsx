@@ -204,6 +204,40 @@ describe("W1 Member screens: ChooseCoachPage, InvitePage, MePage", () => {
               now: "2026-05-01T12:00:00Z",
             } satisfies components["schemas"]["TimeResponse"]),
           ),
+          http.get(`${BASE}/v1/profile/options`, () =>
+            HttpResponse.json({
+              experience_levels: [{ value: "beginner", label: "Beginner" }],
+              training_focuses: [{ value: "strength", label: "Strength" }],
+              injury_areas: [{ value: "knee_left", label: "Left knee" }],
+            } satisfies components["schemas"]["ProfileOptionsResponse"]),
+          ),
+          http.get(`${BASE}/v1/links/44444444-4444-4444-8444-444444444444/profile`, () =>
+            HttpResponse.json({
+              version: 0,
+              about: "",
+              experience_level: "",
+              training_focus: [],
+              injury_areas: [],
+              days_per_week: null,
+              session_minutes: null,
+              current_routine: "",
+              goals: "",
+              injuries: "",
+              equipment: "",
+              schedule: "",
+              preferences: "",
+              summary: "",
+              missing_fields: ["about"],
+              provenance: {
+                author: null,
+                ai_involved: false,
+                approved_by: null,
+                edited_before_approval: false,
+                label: "Spotter",
+              },
+              created_at: "2026-05-01T00:00:00Z",
+            } satisfies components["schemas"]["ProfileVersion"]),
+          ),
         );
         return HttpResponse.json(linked.link!);
       }),
@@ -226,6 +260,7 @@ describe("W1 Member screens: ChooseCoachPage, InvitePage, MePage", () => {
     renderApp("/invite/tok-ok");
     expect(await screen.findByText("Sara")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Accept invitation" }));
+    await user.click(await screen.findByRole("button", { name: "Later" }));
     expect(await screen.findByText("Your coach is preparing your sessions")).toBeInTheDocument();
   });
 
@@ -240,12 +275,20 @@ describe("W1 Member screens: ChooseCoachPage, InvitePage, MePage", () => {
       http.get(`${BASE}/v1/links/44444444-4444-4444-8444-444444444444/profile`, () =>
         HttpResponse.json({
           version: 0,
+          about: "",
+          experience_level: "",
+          training_focus: [],
+          injury_areas: [],
+          days_per_week: null,
+          session_minutes: null,
+          current_routine: "",
           goals: "",
           injuries: "",
           equipment: "",
           schedule: "",
           preferences: "",
           summary: "",
+          missing_fields: [],
           provenance: {
             author: null,
             ai_involved: false,

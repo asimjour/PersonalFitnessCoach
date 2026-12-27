@@ -14,7 +14,7 @@ import { appConfig } from "../config";
 import { configureApiAuth } from "../api/client";
 import { useEventPoller } from "../api/events";
 import { meKeys, useMeQuery, type Actor, type MeResponse } from "../api/queries/me";
-import { clearDevToken, getDevToken, setDevToken } from "../lib/storage";
+import { clearAppLocalStorage, clearDevToken, getDevToken, setDevToken } from "../lib/storage";
 import {
   signInWithEmail,
   signInWithGoogle,
@@ -94,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signOutFirebase();
       setFirebaseUser(null);
     }
+    clearAppLocalStorage();
     queryClient.clear();
   }, [authMode, queryClient]);
 
@@ -199,4 +200,8 @@ export function useAuth(): AuthContextValue {
     throw new Error("useAuth must be used inside AuthProvider");
   }
   return ctx;
+}
+
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }

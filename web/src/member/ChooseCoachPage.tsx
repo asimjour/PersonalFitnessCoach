@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useCoachesQuery, type CoachCard } from "../api/queries/coaches";
 import { usePickCoachMutation, useUpdateMeMutation } from "../api/queries/me";
+import { Avatar } from "../components/Avatar";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
 import ui from "../styles/ui.module.css";
@@ -79,7 +80,7 @@ export function ChooseCoachPage() {
       await pickCoach.mutateAsync({ coach_id: action.coach.id });
     }
     setPendingAction(null);
-    navigate("/app", { replace: true });
+    navigate(isFirstSignIn ? "/app/about-me?onboarding=1" : "/app", { replace: true });
   };
 
   const requestLinkAction = (action: { kind: "pick"; coach: CoachCard } | { kind: "auto" }) => {
@@ -241,22 +242,17 @@ export function ChooseCoachPage() {
                 <article key={coach.id} className={ui.card}>
                   <div className={ui.rowBetween}>
                     <div className={ui.row}>
-                      {coach.photo_url ? (
-                        <img
-                          src={coach.photo_url}
-                          alt=""
-                          className={ui.avatar}
-                          width={44}
-                          height={44}
-                        />
-                      ) : (
-                        <span className={ui.avatar} aria-hidden="true">
-                          {(coach.display_name[0] ?? "C").toUpperCase()}
-                        </span>
-                      )}
+                      <Avatar
+                        id={coach.id}
+                        name={coach.display_name}
+                        photoUrl={coach.photo_url}
+                        size="md"
+                      />
                       <div>
                         <div className={ui.row}>
-                          <strong>{coach.display_name}</strong>
+                          <Link to={`/app/coaches/${coach.id}`}>
+                            <strong>{coach.display_name}</strong>
+                          </Link>
                           {coach.kind === "agent" && (
                             <span className={`${ui.badge} ${ui.badgeAi}`}>AI coach</span>
                           )}

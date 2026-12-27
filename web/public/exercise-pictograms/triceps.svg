@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Triceps exercise pictogram">
+  <rect width="120" height="120" rx="14" fill="#F1F5F9"/>
+  <circle cx="60" cy="26" r="8" stroke="#1E293B" stroke-width="4"/>
+  <path d="M60 34V86" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M44 46L34 66L44 82M76 46L86 66L76 82" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M39 56L34 66M81 56L86 66" stroke="#0F766E" stroke-width="7" stroke-linecap="round"/>
+  <path d="M44 92H76" stroke="#CBD5E1" stroke-width="4" stroke-linecap="round"/>
+</svg>

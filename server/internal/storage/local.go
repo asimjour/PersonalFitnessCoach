@@ -79,18 +79,68 @@ func (l *Local) SignedUploadURL(_ context.Context, objectPath, contentType strin
 	}, nil
 }
 
+// SignedSinglePutURL returns a signed single-PUT URL under /dev-storage/ valid for UploadURLTTL (1h, R-IM1).
+func (l *Local) SignedSinglePutURL(ctx context.Context, objectPath, contentType string, sizeBytes int64, now time.Time) (SignedUpload, error) {
+	return l.SignedUploadURL(ctx, objectPath, contentType, sizeBytes, now)
+}
+
 // SignedDownloadURL returns a signed GET URL under /dev-storage/ valid for DownloadURLTTL (15m).
 // The stored contentType is HMAC-signed into the URL so downloads always serve the recorded Content-Type (R-V1).
-func (l *Local) SignedDownloadURL(_ context.Context, objectPath, contentType string, now time.Time) (SignedDownload, error) {
+func (l *Local) SignedDownloadURL(ctx context.Context, objectPath, contentType string, now time.Time) (SignedDownload, error) {
+	return l.SignedDownloadURLWithWindow(ctx, objectPath, contentType, now.UTC(), now.UTC().Add(DownloadURLTTL))
+}
+
+// SignedDownloadURLWithWindow returns a signed GET URL with an explicit expiry timestamp (R-IM3).
+func (l *Local) SignedDownloadURLWithWindow(_ context.Context, objectPath, contentType string, _, expiresAt time.Time) (SignedDownload, error) {
 	clean, err := cleanObjectPath(objectPath)
 	if err != nil {
 		return SignedDownload{}, err
 	}
-	exp := now.UTC().Add(DownloadURLTTL)
+	exp := expiresAt.UTC()
 	return SignedDownload{
 		URL:       l.signedURL("get", clean, strings.TrimSpace(contentType), exp),
 		ExpiresAt: exp,
 	}, nil
+}
+
+// Read reads up to maxBytes bytes of an object from local disk (R-IM2).
+func (l *Local) Read(_ context.Context, objectPath string, maxBytes int64) ([]byte, error) {
+	full, err := l.diskPath(objectPath)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("open local object: %w", err)
+	}
+	defer f.Close()
+	if maxBytes > 0 {
+		return io.ReadAll(io.LimitReader(f, maxBytes+1))
+	}
+	return io.ReadAll(f)
+}
+
+// Write atomically writes bytes to objectPath on local disk (R-IM2).
+func (l *Local) Write(_ context.Context, objectPath, _ string, data []byte) error {
+	full, err := l.diskPath(objectPath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+		return fmt.Errorf("create parent dir: %w", err)
+	}
+	tmp := full + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write local object: %w", err)
+	}
+	if err := os.Rename(tmp, full); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("commit local object: %w", err)
+	}
+	return nil
 }
 
 // Stat checks that objectPath exists on disk and returns its byte size.
@@ -259,6 +309,12 @@ func contentTypeForPath(objectPath string) string {
 	switch strings.ToLower(path.Ext(strings.TrimSpace(objectPath))) {
 	case ".mov":
 		return "video/quicktime"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
 	default:
 		return "video/mp4"
 	}

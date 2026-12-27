@@ -13,7 +13,11 @@ VALUES ('human', $1, $2, false, $3, $4, $5, $6, $6)
 ON CONFLICT (firebase_uid) DO UPDATE SET
   role         = CASE WHEN EXCLUDED.role = 'admin' THEN 'admin'::actor_role ELSE actors.role END,
   email        = EXCLUDED.email,
-  photo_url    = EXCLUDED.photo_url,
+  photo_url    = CASE
+    WHEN actors.photo_custom THEN actors.photo_url
+    WHEN EXCLUDED.photo_url <> '' THEN EXCLUDED.photo_url
+    ELSE actors.photo_url
+  END,
   display_name = CASE
     WHEN actors.display_name_custom THEN actors.display_name
     WHEN EXCLUDED.display_name <> '' THEN EXCLUDED.display_name
@@ -41,6 +45,22 @@ RETURNING *;
 UPDATE actors
 SET role       = $2,
     updated_at = $3
+WHERE id = $1
+RETURNING *;
+
+-- name: SetActorCustomPhoto :one
+UPDATE actors
+SET photo_image_id = $2,
+    photo_custom   = true,
+    updated_at     = $3
+WHERE id = $1
+RETURNING *;
+
+-- name: ClearActorCustomPhoto :one
+UPDATE actors
+SET photo_image_id = NULL,
+    photo_custom   = false,
+    updated_at     = $2
 WHERE id = $1
 RETURNING *;
 
@@ -89,3 +109,17 @@ WHERE actor_id = $1 AND fcm_token = $2;
 
 -- name: ListDevicesByActor :many
 SELECT * FROM devices WHERE actor_id = $1 ORDER BY updated_at DESC;
+
+-- name: ListAPIKeysByActorIDs :many
+SELECT * FROM api_keys
+WHERE actor_id = ANY($1::uuid[])
+ORDER BY created_at DESC, id DESC;
+
+-- name: ListCoachProfilesByActorIDs :many
+SELECT * FROM coach_profiles
+WHERE actor_id = ANY($1::uuid[]);
+
+-- name: ListAssistantLinksByAssistantIDs :many
+SELECT * FROM assistant_links
+WHERE assistant_id = ANY($1::uuid[])
+ORDER BY created_at ASC;

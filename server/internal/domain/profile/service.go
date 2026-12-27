@@ -23,7 +23,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/provenance"
 )
 
-// Service implements versioned, append-only client profiles (R-CP1 to R-CP5).
+// Service implements versioned, append-only client profiles (R-CP1 to R-CP7).
 type Service struct {
 	pool       *pgxpool.Pool
 	clock      clock.Clock
@@ -39,17 +39,54 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, dispatcher *events.Dispatch
 	}
 }
 
+// OptionalInt32 distinguishes an omitted JSON field from an explicit null or integer value.
+type OptionalInt32 struct {
+	Set   bool
+	Value *int32
+}
+
+// UnmarshalJSON tracks whether the key was present in the JSON payload.
+func (o *OptionalInt32) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var v int32
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
+// MarshalJSON encodes the optional value when present.
+func (o OptionalInt32) MarshalJSON() ([]byte, error) {
+	if !o.Set || o.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*o.Value)
+}
+
 // ProfileVersionView is the API representation of one client profile version.
 type ProfileVersionView struct {
-	Version     int32                 `json:"version"`
-	Goals       string                `json:"goals"`
-	Injuries    string                `json:"injuries"`
-	Equipment   string                `json:"equipment"`
-	Schedule    string                `json:"schedule"`
-	Preferences string                `json:"preferences"`
-	Summary     string                `json:"summary"`
-	Provenance  provenance.Provenance `json:"provenance"`
-	CreatedAt   time.Time             `json:"created_at"`
+	Version         int32                 `json:"version"`
+	About           string                `json:"about"`
+	ExperienceLevel string                `json:"experience_level"`
+	TrainingFocus   []string              `json:"training_focus"`
+	InjuryAreas     []string              `json:"injury_areas"`
+	DaysPerWeek     *int32                `json:"days_per_week"`
+	SessionMinutes  *int32                `json:"session_minutes"`
+	CurrentRoutine  string                `json:"current_routine"`
+	Goals           string                `json:"goals"`
+	Injuries        string                `json:"injuries"`
+	Equipment       string                `json:"equipment"`
+	Schedule        string                `json:"schedule"`
+	Preferences     string                `json:"preferences"`
+	Summary         string                `json:"summary"`
+	MissingFields   []string              `json:"missing_fields"`
+	Provenance      provenance.Provenance `json:"provenance"`
+	CreatedAt       time.Time             `json:"created_at"`
 }
 
 // ProfileVersionPage is a cursor-paginated list of profile versions.
@@ -58,26 +95,40 @@ type ProfileVersionPage struct {
 	NextCursor *string              `json:"next_cursor"`
 }
 
-// PatchInput holds a partial profile update carrying base_version (R-CP2, R-CP4).
+// PatchInput holds a partial profile update carrying base_version (R-CP2, R-CP4, R-CP6).
 type PatchInput struct {
-	BaseVersion    int32
-	Goals          *string
-	Injuries       *string
-	Equipment      *string
-	Schedule       *string
-	Preferences    *string
-	Summary        *string
-	DraftRationale string
+	BaseVersion     int32
+	About           *string
+	ExperienceLevel *string
+	TrainingFocus   *[]string
+	InjuryAreas     *[]string
+	DaysPerWeek     OptionalInt32
+	SessionMinutes  OptionalInt32
+	CurrentRoutine  *string
+	Goals           *string
+	Injuries        *string
+	Equipment       *string
+	Schedule        *string
+	Preferences     *string
+	Summary         *string
+	DraftRationale  string
 }
 
 type profileUpdateDraftPayload struct {
-	BaseVersion *int32  `json:"base_version"`
-	Goals       *string `json:"goals,omitempty"`
-	Injuries    *string `json:"injuries,omitempty"`
-	Equipment   *string `json:"equipment,omitempty"`
-	Schedule    *string `json:"schedule,omitempty"`
-	Preferences *string `json:"preferences,omitempty"`
-	Summary     *string `json:"summary,omitempty"`
+	BaseVersion     *int32         `json:"base_version"`
+	About           *string        `json:"about,omitempty"`
+	ExperienceLevel *string        `json:"experience_level,omitempty"`
+	TrainingFocus   *[]string      `json:"training_focus,omitempty"`
+	InjuryAreas     *[]string      `json:"injury_areas,omitempty"`
+	DaysPerWeek     *OptionalInt32 `json:"days_per_week,omitempty"`
+	SessionMinutes  *OptionalInt32 `json:"session_minutes,omitempty"`
+	CurrentRoutine  *string        `json:"current_routine,omitempty"`
+	Goals           *string        `json:"goals,omitempty"`
+	Injuries        *string        `json:"injuries,omitempty"`
+	Equipment       *string        `json:"equipment,omitempty"`
+	Schedule        *string        `json:"schedule,omitempty"`
+	Preferences     *string        `json:"preferences,omitempty"`
+	Summary         *string        `json:"summary,omitempty"`
 }
 
 type versionCursor struct {
@@ -100,9 +151,12 @@ func (s *Service) GetLatest(ctx context.Context, caller db.Actor, linkIDStr stri
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ProfileVersionView{
-				Version:    0,
-				Provenance: provenance.System(),
-				CreatedAt:  res.Link.StartedAt.Time.UTC(),
+				Version:       0,
+				TrainingFocus: []string{},
+				InjuryAreas:   []string{},
+				MissingFields: AllIntakeFields(),
+				Provenance:    provenance.System(),
+				CreatedAt:     res.Link.StartedAt.Time.UTC(),
 			}, nil
 		}
 		return ProfileVersionView{}, fmt.Errorf("load latest profile version: %w", err)
@@ -110,15 +164,47 @@ func (s *Service) GetLatest(ctx context.Context, caller db.Actor, linkIDStr stri
 	return hydrateVersion(ctx, q, nil, row)
 }
 
-// PatchProfile creates a new immutable profile version (R-CP1 to R-CP5).
+func validatePatchInput(in PatchInput) error {
+	if in.BaseVersion < 0 {
+		return domain.ValidationError("base_version", "must be >= 0")
+	}
+	if in.ExperienceLevel != nil {
+		if _, err := validateExperienceLevel(*in.ExperienceLevel); err != nil {
+			return err
+		}
+	}
+	if in.TrainingFocus != nil {
+		if _, err := validateOptionSlice("training_focus", *in.TrainingFocus, validTrainingFocuses); err != nil {
+			return err
+		}
+	}
+	if in.InjuryAreas != nil {
+		if _, err := validateOptionSlice("injury_areas", *in.InjuryAreas, validInjuryAreas); err != nil {
+			return err
+		}
+	}
+	if in.DaysPerWeek.Set {
+		if _, err := validateDaysPerWeek(in.DaysPerWeek.Value); err != nil {
+			return err
+		}
+	}
+	if in.SessionMinutes.Set {
+		if _, err := validateSessionMinutes(in.SessionMinutes.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PatchProfile creates a new immutable profile version (R-CP1 to R-CP7).
 // When called by an assistant, stores a pending profile_update draft instead and returns it (R-D1, R-D2).
 func (s *Service) PatchProfile(ctx context.Context, caller db.Actor, linkIDStr string, in PatchInput) (ProfileVersionView, *drafts.DraftView, error) {
 	linkID, err := db.ParseUUID(linkIDStr)
 	if err != nil {
 		return ProfileVersionView{}, nil, domain.ErrNotFound
 	}
-	if in.BaseVersion < 0 {
-		return ProfileVersionView{}, nil, domain.ValidationError("base_version", "must be >= 0")
+	if err := validatePatchInput(in); err != nil {
+		return ProfileVersionView{}, nil, err
 	}
 
 	var out ProfileVersionView
@@ -142,20 +228,34 @@ func (s *Service) PatchProfile(ctx context.Context, caller db.Actor, linkIDStr s
 				return fmt.Errorf("%w: stale base_version %d (latest is %d)", domain.ErrConflict, in.BaseVersion, latestVer)
 			}
 			bv := in.BaseVersion
+			payload := profileUpdateDraftPayload{
+				BaseVersion:     &bv,
+				About:           in.About,
+				ExperienceLevel: in.ExperienceLevel,
+				TrainingFocus:   in.TrainingFocus,
+				InjuryAreas:     in.InjuryAreas,
+				CurrentRoutine:  in.CurrentRoutine,
+				Goals:           in.Goals,
+				Injuries:        in.Injuries,
+				Equipment:       in.Equipment,
+				Schedule:        in.Schedule,
+				Preferences:     in.Preferences,
+				Summary:         in.Summary,
+			}
+			if in.DaysPerWeek.Set {
+				dpw := in.DaysPerWeek
+				payload.DaysPerWeek = &dpw
+			}
+			if in.SessionMinutes.Set {
+				sm := in.SessionMinutes
+				payload.SessionMinutes = &sm
+			}
 			dv, evs, txErr := drafts.CreateTx(ctx, q, s.clock, drafts.CreateTxParams{
 				LinkID:    linkID,
 				CreatedBy: caller.ID,
 				Kind:      db.DraftKindProfileUpdate,
 				TargetID:  res.Link.ClientID,
-				Payload: profileUpdateDraftPayload{
-					BaseVersion: &bv,
-					Goals:       in.Goals,
-					Injuries:    in.Injuries,
-					Equipment:   in.Equipment,
-					Schedule:    in.Schedule,
-					Preferences: in.Preferences,
-					Summary:     in.Summary,
-				},
+				Payload:   payload,
 				Rationale: in.DraftRationale,
 			})
 			if txErr != nil {
@@ -200,13 +300,27 @@ func (s *Service) PublishProfileUpdateDraftTx(ctx context.Context, q *db.Queries
 		return drafts.PublishResult{}, domain.ValidationError("base_version", "is required and must be >= 0")
 	}
 	in := PatchInput{
-		BaseVersion: *p.BaseVersion,
-		Goals:       p.Goals,
-		Injuries:    p.Injuries,
-		Equipment:   p.Equipment,
-		Schedule:    p.Schedule,
-		Preferences: p.Preferences,
-		Summary:     p.Summary,
+		BaseVersion:     *p.BaseVersion,
+		About:           p.About,
+		ExperienceLevel: p.ExperienceLevel,
+		TrainingFocus:   p.TrainingFocus,
+		InjuryAreas:     p.InjuryAreas,
+		CurrentRoutine:  p.CurrentRoutine,
+		Goals:           p.Goals,
+		Injuries:        p.Injuries,
+		Equipment:       p.Equipment,
+		Schedule:        p.Schedule,
+		Preferences:     p.Preferences,
+		Summary:         p.Summary,
+	}
+	if p.DaysPerWeek != nil {
+		in.DaysPerWeek = *p.DaysPerWeek
+	}
+	if p.SessionMinutes != nil {
+		in.SessionMinutes = *p.SessionMinutes
+	}
+	if err := validatePatchInput(in); err != nil {
+		return drafts.PublishResult{}, err
 	}
 	view, evs, versionID, err := s.patchProfileTx(ctx, q, link, prov.ApprovedBy, in, prov)
 	if err != nil {
@@ -249,7 +363,60 @@ func (s *Service) patchProfileTx(
 		return ProfileVersionView{}, nil, pgtype.UUID{}, fmt.Errorf("%w: stale base_version %d (latest is %d)", domain.ErrConflict, in.BaseVersion, latestVer)
 	}
 
-	// R-CP2: partial merge keeping previous version's omitted fields.
+	// R-CP2 / R-CP6: partial merge keeping previous version's omitted fields.
+	about := pickStr(in.About, prev.About)
+	experienceLevel := prev.ExperienceLevel
+	if in.ExperienceLevel != nil {
+		v, err := validateExperienceLevel(*in.ExperienceLevel)
+		if err != nil {
+			return ProfileVersionView{}, nil, pgtype.UUID{}, err
+		}
+		experienceLevel = v
+	}
+
+	trainingFocus := prev.TrainingFocus
+	if trainingFocus == nil {
+		trainingFocus = []string{}
+	}
+	if in.TrainingFocus != nil {
+		v, err := validateOptionSlice("training_focus", *in.TrainingFocus, validTrainingFocuses)
+		if err != nil {
+			return ProfileVersionView{}, nil, pgtype.UUID{}, err
+		}
+		trainingFocus = v
+	}
+
+	injuryAreas := prev.InjuryAreas
+	if injuryAreas == nil {
+		injuryAreas = []string{}
+	}
+	if in.InjuryAreas != nil {
+		v, err := validateOptionSlice("injury_areas", *in.InjuryAreas, validInjuryAreas)
+		if err != nil {
+			return ProfileVersionView{}, nil, pgtype.UUID{}, err
+		}
+		injuryAreas = v
+	}
+
+	daysPerWeek := prev.DaysPerWeek
+	if in.DaysPerWeek.Set {
+		v, err := validateDaysPerWeek(in.DaysPerWeek.Value)
+		if err != nil {
+			return ProfileVersionView{}, nil, pgtype.UUID{}, err
+		}
+		daysPerWeek = v
+	}
+
+	sessionMinutes := prev.SessionMinutes
+	if in.SessionMinutes.Set {
+		v, err := validateSessionMinutes(in.SessionMinutes.Value)
+		if err != nil {
+			return ProfileVersionView{}, nil, pgtype.UUID{}, err
+		}
+		sessionMinutes = v
+	}
+
+	currentRoutine := pickStr(in.CurrentRoutine, prev.CurrentRoutine)
 	goals := pickStr(in.Goals, prev.Goals)
 	injuries := pickStr(in.Injuries, prev.Injuries)
 	equipment := pickStr(in.Equipment, prev.Equipment)
@@ -260,6 +427,13 @@ func (s *Service) patchProfileTx(
 	created, err := q.CreateClientProfileVersion(ctx, db.CreateClientProfileVersionParams{
 		ClientID:             link.ClientID,
 		Version:              latestVer + 1,
+		About:                about,
+		ExperienceLevel:      experienceLevel,
+		TrainingFocus:        trainingFocus,
+		InjuryAreas:          injuryAreas,
+		DaysPerWeek:          daysPerWeek,
+		SessionMinutes:       sessionMinutes,
+		CurrentRoutine:       currentRoutine,
 		Goals:                goals,
 		Injuries:             injuries,
 		Equipment:            equipment,
@@ -368,16 +542,42 @@ func hydrateVersion(ctx context.Context, q *db.Queries, cache map[string]db.Acto
 	if err != nil {
 		return ProfileVersionView{}, err
 	}
+	focus := r.TrainingFocus
+	if focus == nil {
+		focus = []string{}
+	}
+	areas := r.InjuryAreas
+	if areas == nil {
+		areas = []string{}
+	}
+	var daysPtr *int32
+	if r.DaysPerWeek.Valid {
+		v := r.DaysPerWeek.Int32
+		daysPtr = &v
+	}
+	var minsPtr *int32
+	if r.SessionMinutes.Valid {
+		v := r.SessionMinutes.Int32
+		minsPtr = &v
+	}
 	return ProfileVersionView{
-		Version:     r.Version,
-		Goals:       r.Goals,
-		Injuries:    r.Injuries,
-		Equipment:   r.Equipment,
-		Schedule:    r.Schedule,
-		Preferences: r.Preferences,
-		Summary:     r.Summary,
-		Provenance:  prov,
-		CreatedAt:   r.CreatedAt.Time.UTC(),
+		Version:         r.Version,
+		About:           r.About,
+		ExperienceLevel: r.ExperienceLevel,
+		TrainingFocus:   focus,
+		InjuryAreas:     areas,
+		DaysPerWeek:     daysPtr,
+		SessionMinutes:  minsPtr,
+		CurrentRoutine:  r.CurrentRoutine,
+		Goals:           r.Goals,
+		Injuries:        r.Injuries,
+		Equipment:       r.Equipment,
+		Schedule:        r.Schedule,
+		Preferences:     r.Preferences,
+		Summary:         r.Summary,
+		MissingFields:   ComputeMissingFields(r),
+		Provenance:      prov,
+		CreatedAt:       r.CreatedAt.Time.UTC(),
 	}, nil
 }
 
