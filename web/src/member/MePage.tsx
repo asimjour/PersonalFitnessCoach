@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { useDeleteMyPhotoMutation, usePutMyPhotoMutation } from "../api/queries/images";
 import { useUpdateMeMutation } from "../api/queries/me";
+import { Avatar } from "../components/Avatar";
 import { ErrorView } from "../components/ErrorView";
+import { PhotoUploader } from "../components/PhotoUploader";
 import { ProfileEditor } from "../components/ProfileEditor";
 import { INTAKE_STEPS } from "./MemberAboutMePage";
 import ui from "../styles/ui.module.css";
@@ -10,6 +13,8 @@ import ui from "../styles/ui.module.css";
 export function MePage() {
   const { me, signOut } = useAuth();
   const updateMe = useUpdateMeMutation();
+  const putPhoto = usePutMyPhotoMutation();
+  const deletePhoto = useDeleteMyPhotoMutation();
 
   const [displayName, setDisplayName] = useState(me?.actor.display_name ?? "");
   const [unitPref, setUnitPref] = useState<"kg" | "lb">(me?.actor.unit_pref ?? "kg");
@@ -41,29 +46,79 @@ export function MePage() {
 
       <section className={ui.card} aria-labelledby="my-coach-heading">
         <div className={ui.rowBetween}>
-          <div>
-            <h2 id="my-coach-heading" className={ui.sectionTitle}>
-              My coach
-            </h2>
-            {me?.link ? (
-              <p className={ui.muted}>
-                <strong>{me.link.coach.display_name}</strong>
-                {me.link.coach.kind === "agent" && (
-                  <>
-                    {" "}
-                    <span className={`${ui.badge} ${ui.badgeAi}`}>AI coach</span>
-                  </>
-                )}
-              </p>
-            ) : (
-              <p className={ui.muted}>You do not have an active coach yet.</p>
+          <div className={ui.row}>
+            {me?.link && (
+              <Avatar
+                id={me.link.coach.id}
+                name={me.link.coach.display_name}
+                photoUrl={me.link.coach.photo_url}
+                size="md"
+              />
             )}
+            <div>
+              <h2 id="my-coach-heading" className={ui.sectionTitle}>
+                My coach
+              </h2>
+              {me?.link ? (
+                <p className={ui.muted}>
+                  <Link to={`/app/coaches/${me.link.coach.id}`}>
+                    <strong>{me.link.coach.display_name}</strong>
+                  </Link>
+                  {me.link.coach.kind === "agent" && (
+                    <>
+                      {" "}
+                      <span className={`${ui.badge} ${ui.badgeAi}`}>AI coach</span>
+                    </>
+                  )}
+                </p>
+              ) : (
+                <p className={ui.muted}>You do not have an active coach yet.</p>
+              )}
+            </div>
           </div>
-          <Link to="/app/coaches" className={ui.secondaryButton}>
-            {me?.link ? "Change coach" : "Choose a coach"}
-          </Link>
+          <div className={ui.row}>
+            {me?.link && (
+              <Link to={`/app/coaches/${me.link.coach.id}`} className={ui.secondaryButton}>
+                View coach profile
+              </Link>
+            )}
+            <Link to="/app/coaches" className={ui.secondaryButton}>
+              {me?.link ? "Change coach" : "Choose a coach"}
+            </Link>
+          </div>
         </div>
       </section>
+
+      {me && (
+        <section className={ui.card} aria-labelledby="my-photo-heading">
+          <div className={ui.row}>
+            <Avatar
+              id={me.actor.id}
+              name={me.actor.display_name || me.actor.email}
+              photoUrl={me.actor.photo_url}
+              size="lg"
+            />
+            <div>
+              <h2 id="my-photo-heading" className={ui.sectionTitle}>
+                Profile photo
+              </h2>
+              <p className={ui.muted} style={{ margin: 0 }}>
+                Upload a custom square photo or use your Google photo.
+              </p>
+            </div>
+          </div>
+          <PhotoUploader
+            label="Profile photo file"
+            onUploaded={async (imageId) => {
+              await putPhoto.mutateAsync(imageId);
+            }}
+            onResetGoogle={async () => {
+              await deletePhoto.mutateAsync();
+            }}
+            resetting={deletePhoto.isPending}
+          />
+        </section>
+      )}
 
       <section className={ui.card} aria-labelledby="account-prefs-heading">
         <h2 id="account-prefs-heading" className={ui.sectionTitle}>

@@ -109,4 +109,16 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Keeps all completeness rules and validation strictly on the server (W-1), gives an exact `n of 8` count, and avoids N+1 queries on `/coach/clients`.
 - **Files touched:** `server/internal/db/migrations/00010_client_profile_intake.sql`, `server/internal/db/queries/profile.sql`, `server/internal/domain/profile/service.go`, `server/internal/domain/matching/service.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`.
 
+---
+
+## W9 — Photos and coach profiles
+
+### D-W9-1: Hourly-cached signed GET URLs (`StartTime` + `Expires`) and preserving Firebase `photo_url` for reset
+- **Question:** How should signed GET URLs for `images/<id>.jpg` stay identical within each hour on GCS V4 (which embeds `X-Goog-Date`), and how should `DELETE /v1/me/photo` restore the user's Google photo when `photo_custom` was true?
+- **Decision:**
+  1. Compute image URL expiry as `hourStart := now.UTC().Truncate(time.Hour)` and `expiresAt := hourStart.Add(2 * time.Hour)` (next full hour plus 1 hour). Local storage HMACs `(op, path, ct, exp)` deterministically; on GCS (whose `SignedURLOptions` has no `StartTime` override), cache signed URLs in memory by `(path, ct, expUnix)` so callers within the same hour receive the exact same V4 signed URL and avoid redundant IAM `signBlob` RPCs.
+  2. Keep the user's Firebase/Google photo URL in `actors.photo_url` (updated on sign-in only while `photo_custom = false`, per R-A3) and store custom uploads in `actors.photo_image_id` + `actors.photo_custom = true`. Every API response resolves `photo_url` to the signed GET URL for `images/<photo_image_id>.jpg` when `photo_custom` is true; `DELETE /v1/me/photo` clears `photo_image_id` and sets `photo_custom = false`, immediately restoring the saved Google photo.
+- **Why:** Guarantees true browser caching across requests within each hour on both local storage and GCS, satisfies R-A3 without overwriting custom photos on re-login, and makes reverting to the Google photo instantaneous.
+- **Files touched:** `server/internal/storage/store.go`, `server/internal/storage/local.go`, `server/internal/storage/gcs.go`, `server/internal/db/migrations/00011_images_and_actor_photos.sql`, `server/internal/db/queries/actors.sql`, `server/internal/domain/images/service.go`, `server/internal/domain/actors/service.go`, `server/internal/domain/matching/service.go`.
+
 

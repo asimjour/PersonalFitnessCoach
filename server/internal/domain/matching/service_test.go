@@ -12,6 +12,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/matching"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/testkit"
 )
 
@@ -203,5 +204,38 @@ func TestMatchingService_PaginationAndEdgeCases(t *testing.T) {
 	})
 	if err != nil || patched.Bio != newBio || patched.MaxClients != 25 {
 		t.Fatalf("PatchCoachProfile = %+v err=%v", patched, err)
+	}
+
+	// W9 GetCoachProfile visibility (R-M6) & SetStore.
+	store, err := storage.NewLocal(t.TempDir(), "http://localhost:8080", clk)
+	if err != nil {
+		t.Fatalf("local store: %v", err)
+	}
+	svc.SetStore(store)
+	if _, err := svc.GetCoachProfile(ctx, client1, "bad-uuid"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("GetCoachProfile bad uuid = %v, want ErrNotFound", err)
+	}
+	profListed, err := svc.GetCoachProfile(ctx, client2, db.UUIDString(c2.ID))
+	if err != nil || profListed.Bio != newBio || profListed.Kind != "human" {
+		t.Fatalf("GetCoachProfile listed = (%+v, %v)", profListed, err)
+	}
+	// Unlist c2 -> client1 (linked to c2) still sees c2; client2 (not linked to c2) gets 404.
+	notAccepting := false
+	if _, err := svc.PatchCoachProfile(ctx, c2, matching.PatchCoachProfileInput{AcceptingClients: &notAccepting}); err != nil {
+		t.Fatalf("unlist c2: %v", err)
+	}
+	if _, err := svc.GetCoachProfile(ctx, client1, db.UUIDString(c2.ID)); err != nil {
+		t.Fatalf("GetCoachProfile current unlisted coach = %v", err)
+	}
+	if _, err := svc.GetCoachProfile(ctx, client2, db.UUIDString(c2.ID)); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("GetCoachProfile other unlisted coach = %v, want ErrNotFound", err)
+	}
+	// Supervised AI coach exposes supervisor display name.
+	if _, err := q.SetCoachSupervisor(ctx, db.SetCoachSupervisorParams{ActorID: aiNoSup.ID, SupervisorID: c1.ID, UpdatedAt: db.Timestamptz(clk.Now())}); err != nil {
+		t.Fatalf("set supervisor: %v", err)
+	}
+	aiProf, err := svc.GetCoachProfile(ctx, client2, db.UUIDString(aiNoSup.ID))
+	if err != nil || aiProf.SupervisorName == nil || *aiProf.SupervisorName != "Coach 1" {
+		t.Fatalf("GetCoachProfile supervised AI = (%+v, %v)", aiProf, err)
 	}
 }

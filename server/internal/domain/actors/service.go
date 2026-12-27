@@ -15,13 +15,16 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
-// Service implements actor, device, and admin business rules (R-A4, R-R1 to R-R4).
+// Service implements actor, device, and admin business rules (R-A4, R-R1 to R-R4, R-IM4).
 type Service struct {
 	pool         *pgxpool.Pool
 	clock        clock.Clock
 	controllable *clock.Controllable
+	store        storage.Store
 }
 
 // NewService creates an actors domain service. controllable may be nil when disabled.
@@ -31,6 +34,11 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, controllable *clock.Control
 		clock:        clk,
 		controllable: controllable,
 	}
+}
+
+// SetStore attaches object storage so custom actor photos resolve to signed GET URLs (R-IM4).
+func (s *Service) SetStore(store storage.Store) {
+	s.store = store
 }
 
 // ActorView is the public representation of an actor.
@@ -127,20 +135,30 @@ type ActorListPage struct {
 	NextCursor *string          `json:"next_cursor"`
 }
 
-// ToActorView converts a db.Actor row to its API view.
+// ToActorView converts a db.Actor row to its API view (without custom photo signing).
 func ToActorView(a db.Actor) ActorView {
+	return ToActorViewWithStore(context.Background(), nil, nil, a)
+}
+
+// ToActorViewWithStore converts a db.Actor row to its API view, resolving custom photos
+// to hourly-cached signed GET URLs when store is provided (R-IM4).
+func ToActorViewWithStore(ctx context.Context, store storage.Store, clk clock.Clock, a db.Actor) ActorView {
 	return ActorView{
 		ID:           db.UUIDString(a.ID),
 		Kind:         string(a.Kind),
 		Role:         string(a.Role),
 		DisplayName:  a.DisplayName,
 		Email:        a.Email,
-		PhotoURL:     a.PhotoUrl,
+		PhotoURL:     images.ResolveActorPhotoURL(ctx, store, clk, a.PhotoImageID, a.PhotoCustom, a.PhotoUrl),
 		UnitPref:     string(a.UnitPref),
 		Timezone:     a.Timezone,
 		LastActiveAt: db.TimePtr(a.LastActiveAt),
 		CreatedAt:    a.CreatedAt.Time.UTC(),
 	}
+}
+
+func (s *Service) actorView(ctx context.Context, a db.Actor) ActorView {
+	return ToActorViewWithStore(ctx, s.store, s.clock, a)
 }
 
 // ToCoachProfileView converts a db.CoachProfile row to its API view.
@@ -168,7 +186,7 @@ func ToCoachProfileView(cp db.CoachProfile) CoachProfileView {
 func (s *Service) GetMe(ctx context.Context, caller db.Actor) (MeView, error) {
 	q := db.New(s.pool)
 	res := MeView{
-		Actor: ToActorView(caller),
+		Actor: s.actorView(ctx, caller),
 	}
 
 	if caller.Kind == db.ActorKindHuman {
@@ -183,8 +201,8 @@ func (s *Service) GetMe(ctx context.Context, caller db.Actor) (MeView, error) {
 			}
 			res.Link = &LinkView{
 				ID:        db.UUIDString(link.ID),
-				Coach:     ToActorView(coach),
-				Client:    ToActorView(caller),
+				Coach:     s.actorView(ctx, coach),
+				Client:    s.actorView(ctx, caller),
 				Status:    string(link.Status),
 				Source:    string(link.Source),
 				StartedAt: link.StartedAt.Time.UTC(),
@@ -251,6 +269,109 @@ func (s *Service) PatchMe(ctx context.Context, caller db.Actor, in PatchMeInput)
 		return MeView{}, fmt.Errorf("update actor: %w", err)
 	}
 	return s.GetMe(ctx, updated)
+}
+
+// SetMyPhoto assigns a ready actor_photo image owned by the human caller (R-IM4).
+func (s *Service) SetMyPhoto(ctx context.Context, caller db.Actor, imageIDStr string) (MeView, error) {
+	if caller.Kind != db.ActorKindHuman {
+		return MeView{}, fmt.Errorf("%w: only human actors can update /v1/me/photo", domain.ErrForbidden)
+	}
+	imgID, err := db.ParseUUID(imageIDStr)
+	if err != nil {
+		return MeView{}, domain.ValidationError("image_id", "must be a valid UUID")
+	}
+	q := db.New(s.pool)
+	img, err := q.GetImageByID(ctx, imgID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MeView{}, domain.ErrNotFound
+		}
+		return MeView{}, fmt.Errorf("load image: %w", err)
+	}
+	if img.OwnerID != caller.ID {
+		return MeView{}, domain.ErrNotFound
+	}
+	if img.Purpose != db.ImagePurposeActorPhoto {
+		return MeView{}, domain.ValidationError("image_id", "image purpose must be 'actor_photo'")
+	}
+	if img.Status != db.ImageStatusReady {
+		return MeView{}, domain.ValidationError("image_id", "image upload must be completed before assigning")
+	}
+	updated, err := q.SetActorCustomPhoto(ctx, db.SetActorCustomPhotoParams{
+		ID:           caller.ID,
+		PhotoImageID: img.ID,
+		UpdatedAt:    db.Timestamptz(s.clock.Now()),
+	})
+	if err != nil {
+		return MeView{}, fmt.Errorf("set custom photo: %w", err)
+	}
+	return s.GetMe(ctx, updated)
+}
+
+// DeleteMyPhoto clears a human actor's custom photo and reverts to their Firebase/Google photo (R-IM4, R-A3).
+func (s *Service) DeleteMyPhoto(ctx context.Context, caller db.Actor) (MeView, error) {
+	if caller.Kind != db.ActorKindHuman {
+		return MeView{}, fmt.Errorf("%w: only human actors can clear /v1/me/photo", domain.ErrForbidden)
+	}
+	updated, err := db.New(s.pool).ClearActorCustomPhoto(ctx, db.ClearActorCustomPhotoParams{
+		ID:        caller.ID,
+		UpdatedAt: db.Timestamptz(s.clock.Now()),
+	})
+	if err != nil {
+		return MeView{}, fmt.Errorf("clear custom photo: %w", err)
+	}
+	return s.GetMe(ctx, updated)
+}
+
+// AdminSetActorPhoto sets an AI coach's custom photo (admin only, R-IM4).
+func (s *Service) AdminSetActorPhoto(ctx context.Context, caller db.Actor, actorIDStr, imageIDStr string) (ActorView, error) {
+	if err := requireAdmin(caller); err != nil {
+		return ActorView{}, err
+	}
+	actorID, err := db.ParseUUID(actorIDStr)
+	if err != nil {
+		return ActorView{}, domain.ValidationError("id", "invalid actor UUID")
+	}
+	imgID, err := db.ParseUUID(imageIDStr)
+	if err != nil {
+		return ActorView{}, domain.ValidationError("image_id", "must be a valid UUID")
+	}
+	q := db.New(s.pool)
+	target, err := q.GetActorByID(ctx, actorID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ActorView{}, domain.ErrNotFound
+		}
+		return ActorView{}, fmt.Errorf("load actor: %w", err)
+	}
+	if target.Kind != db.ActorKindAgent || target.Role != db.ActorRoleCoach {
+		return ActorView{}, domain.ValidationError("id", "target must be an AI coach")
+	}
+	img, err := q.GetImageByID(ctx, imgID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ActorView{}, domain.ErrNotFound
+		}
+		return ActorView{}, fmt.Errorf("load image: %w", err)
+	}
+	if img.OwnerID != caller.ID && img.OwnerID != target.ID {
+		return ActorView{}, domain.ErrNotFound
+	}
+	if img.Purpose != db.ImagePurposeActorPhoto {
+		return ActorView{}, domain.ValidationError("image_id", "image purpose must be 'actor_photo'")
+	}
+	if img.Status != db.ImageStatusReady {
+		return ActorView{}, domain.ValidationError("image_id", "image upload must be completed before assigning")
+	}
+	updated, err := q.SetActorCustomPhoto(ctx, db.SetActorCustomPhotoParams{
+		ID:           target.ID,
+		PhotoImageID: img.ID,
+		UpdatedAt:    db.Timestamptz(s.clock.Now()),
+	})
+	if err != nil {
+		return ActorView{}, fmt.Errorf("set AI coach photo: %w", err)
+	}
+	return s.actorView(ctx, updated), nil
 }
 
 // UpsertDevice registers or updates a push token for a human actor.
@@ -521,7 +642,7 @@ func (s *Service) SetActorRole(ctx context.Context, caller db.Actor, actorIDStr,
 	if err != nil {
 		return ActorView{}, err
 	}
-	return ToActorView(updated), nil
+	return s.actorView(ctx, updated), nil
 }
 
 // SetCoachSupervisor assigns a human coach or admin as supervisor of an AI coach (R-R2, R-R3).
@@ -793,7 +914,7 @@ func (s *Service) ListActors(ctx context.Context, caller db.Actor, roleFilter, k
 			assistantCoaches = []string{}
 		}
 		items = append(items, AdminActorView{
-			ActorView:         ToActorView(r),
+			ActorView:         s.actorView(ctx, r),
 			APIKeys:           apiKeys,
 			SupervisorID:      supByCoach[id],
 			AssistantCoachIDs: assistantCoaches,

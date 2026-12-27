@@ -13,6 +13,9 @@ import {
 } from "../api/queries/admin";
 import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
+import { Avatar } from "../components/Avatar";
+import { PhotoUploader } from "../components/PhotoUploader";
+import { useAdminSetActorPhotoMutation } from "../api/queries/images";
 import { ApiError } from "../api/client";
 
 function errorMessage(err: unknown): string {
@@ -51,6 +54,7 @@ export function AdminPage() {
   const setSupervisorMutation = useSetSupervisorMutation();
   const linkAssistantMutation = useLinkAssistantMutation();
   const unlinkAssistantMutation = useUnlinkAssistantMutation();
+  const setActorPhotoMutation = useAdminSetActorPhotoMutation();
 
   // One-time revealed API key (memory only — cleared on reload per R-A4 / J-9).
   const [revealedKey, setRevealedKey] = useState<RevealedKey | null>(null);
@@ -445,6 +449,12 @@ export function AdminPage() {
                   <div className={styles.actorTop}>
                     <div className={styles.actorMeta}>
                       <div className={styles.actorNameRow}>
+                        <Avatar
+                          id={actor.id}
+                          name={actor.display_name || actor.email || "?"}
+                          photoUrl={actor.photo_url}
+                          size="sm"
+                        />
                         <h3 className={styles.actorName}>{actor.display_name || "(unnamed)"}</h3>
                         <span className={ui.badge}>{actor.kind}</span>
                         <span className={ui.badgeAccent}>{actor.role}</span>
@@ -551,46 +561,63 @@ export function AdminPage() {
                       </div>
 
                       {actor.role === "coach" && (
-                        <div className={styles.subSection}>
-                          <h4 className={styles.subTitle}>Supervisor</h4>
-                          <div className={styles.controlsRow}>
-                            <div className={styles.fieldInline}>
-                              <label htmlFor={`sup-${actor.id}`} className={ui.label}>
-                                Supervisor for {actor.display_name}
-                              </label>
-                              <select
-                                id={`sup-${actor.id}`}
-                                className={ui.select}
-                                value={selectedSupervisor}
-                                onChange={(e) =>
-                                  setSupervisorDrafts((prev) => ({
-                                    ...prev,
-                                    [actor.id]: e.target.value,
-                                  }))
-                                }
-                              >
-                                <option value="">Unassigned</option>
-                                {humanSupervisors.map((sup) => (
-                                  <option key={sup.id} value={sup.id}>
-                                    {sup.display_name || sup.email} ({sup.role})
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <button
-                              type="button"
-                              className={ui.buttonSecondary}
-                              disabled={
-                                setSupervisorMutation.isPending ||
-                                !selectedSupervisor ||
-                                selectedSupervisor === (actor.supervisor_id ?? "")
-                              }
-                              onClick={() => void handleSetSupervisor(actor)}
-                            >
-                              Save supervisor
-                            </button>
+                        <>
+                          <div className={styles.subSection}>
+                            <h4 className={styles.subTitle}>Photo</h4>
+                            <PhotoUploader
+                              label={`Photo for ${actor.display_name}`}
+                              purpose="actor_photo"
+                              onUploaded={async (imageId) => {
+                                await setActorPhotoMutation.mutateAsync({
+                                  actorId: actor.id,
+                                  imageId,
+                                });
+                                setActionSuccess(`Updated photo for ${actor.display_name}.`);
+                              }}
+                            />
                           </div>
-                        </div>
+
+                          <div className={styles.subSection}>
+                            <h4 className={styles.subTitle}>Supervisor</h4>
+                            <div className={styles.controlsRow}>
+                              <div className={styles.fieldInline}>
+                                <label htmlFor={`sup-${actor.id}`} className={ui.label}>
+                                  Supervisor for {actor.display_name}
+                                </label>
+                                <select
+                                  id={`sup-${actor.id}`}
+                                  className={ui.select}
+                                  value={selectedSupervisor}
+                                  onChange={(e) =>
+                                    setSupervisorDrafts((prev) => ({
+                                      ...prev,
+                                      [actor.id]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="">Unassigned</option>
+                                  {humanSupervisors.map((sup) => (
+                                    <option key={sup.id} value={sup.id}>
+                                      {sup.display_name || sup.email} ({sup.role})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <button
+                                type="button"
+                                className={ui.buttonSecondary}
+                                disabled={
+                                  setSupervisorMutation.isPending ||
+                                  !selectedSupervisor ||
+                                  selectedSupervisor === (actor.supervisor_id ?? "")
+                                }
+                                onClick={() => void handleSetSupervisor(actor)}
+                              >
+                                Save supervisor
+                              </button>
+                            </div>
+                          </div>
+                        </>
                       )}
 
                       {actor.role === "none" && (

@@ -136,6 +136,106 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /v1/me/photo:
+    put:
+      summary: Set current human actor's custom profile photo (R-IM4)
+      operationId: putMyPhoto
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPhotoRequest"
+      responses:
+        "200":
+          description: Updated actor details with resolved custom photo_url
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Clear custom profile photo and revert to Firebase/Google photo (R-IM4)
+      operationId: deleteMyPhoto
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Updated actor details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/images:
+    post:
+      summary: Create a pending image upload and return a signed single-PUT URL (R-IM1)
+      operationId: createImageUpload
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateImageRequest"
+      responses:
+        "201":
+          description: Image upload created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateImageResponse"
+        "200":
+          description: Idempotent repeat returning existing upload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/images/{id}/complete:
+    post:
+      summary: Verify, decode, resize, strip EXIF, and publish an uploaded image (R-IM2)
+      operationId: completeImageUpload
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Image processed and ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageView"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/devices:
     post:
       summary: Register or update a push notification token
@@ -433,6 +533,40 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/admin/actors/{id}/photo:
+    put:
+      summary: Set an AI coach's custom photo (admin only, R-IM4)
+      operationId: adminSetActorPhoto
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPhotoRequest"
+      responses:
+        "200":
+          description: Updated AI coach actor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Actor"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/admin/actors:
     get:
       summary: List actors (admin only)
@@ -495,6 +629,30 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/coaches/{id}:
+    get:
+      summary: Get a coach's full profile (R-M6)
+      operationId: getCoachProfile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Coach profile details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoachProfileDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/me/coach:
     post:
       summary: Pick a coach or request auto-assignment
@@ -2446,6 +2604,89 @@ components:
             $ref: "#/components/schemas/AdminActor"
         next_cursor:
           type: ["string", "null"]
+    CoachProfileDetail:
+      type: object
+      additionalProperties: false
+      required: [id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients, supervisor_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [human, agent]
+        display_name:
+          type: string
+        photo_url:
+          type: string
+        bio:
+          type: string
+        specialties:
+          type: array
+          items:
+            type: string
+        active_clients:
+          type: integer
+        max_clients:
+          type: integer
+        supervisor_name:
+          type: ["string", "null"]
+    SetPhotoRequest:
+      type: object
+      additionalProperties: false
+      required: [image_id]
+      properties:
+        image_id:
+          type: string
+          format: uuid
+    CreateImageRequest:
+      type: object
+      additionalProperties: false
+      required: [id, purpose, content_type, size_bytes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        purpose:
+          type: string
+          enum: [actor_photo, exercise_image]
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+        size_bytes:
+          type: integer
+    ImageView:
+      type: object
+      additionalProperties: false
+      required: [id, purpose, status, width, height, url, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        purpose:
+          type: string
+          enum: [actor_photo, exercise_image]
+        status:
+          type: string
+          enum: [pending, ready, failed]
+        width:
+          type: integer
+        height:
+          type: integer
+        url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    CreateImageResponse:
+      type: object
+      additionalProperties: false
+      required: [image, upload]
+      properties:
+        image:
+          $ref: "#/components/schemas/ImageView"
+        upload:
+          $ref: "#/components/schemas/SignedUpload"
     CoachCard:
       type: object
       additionalProperties: false

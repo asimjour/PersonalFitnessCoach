@@ -96,7 +96,16 @@ function renderAt(path: string) {
   );
 }
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(async () => {
+  server.listen({ onUnhandledRequest: "error" });
+  await Promise.all([
+    import("../member/MemberShell"),
+    import("../member/MemberTodayPage"),
+    import("../member/CheckInPage"),
+    import("../coach/CoachShell"),
+    import("../coach/CoachClientDetailPage"),
+  ]);
+});
 afterEach(() => {
   server.resetHandlers();
   clearDevToken();
@@ -121,6 +130,27 @@ describe("W2 Member & Coach screens", () => {
           sessions: [sampleSession],
           next_reveal_at: "2026-05-02T12:00:00Z",
         } satisfies components["schemas"]["MySessionsResponse"]),
+      ),
+      http.get(`${BASE}/v1/links/${LINK_ID}/profile`, () =>
+        HttpResponse.json({
+          version: 1,
+          about: "",
+          experience_level: "",
+          training_focus: [],
+          injury_areas: [],
+          days_per_week: null,
+          session_minutes: null,
+          current_routine: "",
+          goals: "",
+          injuries: "",
+          equipment: "",
+          schedule: "",
+          preferences: "",
+          summary: "",
+          missing_fields: [],
+          provenance: humanProv,
+          created_at: "2026-05-01T12:00:00Z",
+        } satisfies components["schemas"]["ProfileVersion"]),
       ),
     );
 
@@ -233,7 +263,7 @@ describe("W2 Member & Coach screens", () => {
     );
 
     renderAt(`/coach/clients/${LINK_ID}`);
-    expect(await screen.findByText("#1 Squat Day")).toBeInTheDocument();
+    expect(await screen.findByText("#1 Squat Day", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("visible")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit Squat Day" }));

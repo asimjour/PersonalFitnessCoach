@@ -2,6 +2,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useAcceptInvitationMutation, useInvitationDetailQuery } from "../api/queries/invitations";
 import { homePathForRole, useAuth } from "../auth/AuthProvider";
+import { Avatar } from "../components/Avatar";
 import { ErrorView } from "../components/ErrorView";
 import { formatDate } from "../lib/format";
 import ui from "../styles/ui.module.css";
@@ -101,9 +102,12 @@ export function InvitePage() {
         ) : (
           <div className={ui.stack}>
             <div className={ui.row}>
-              <span className={ui.avatar} aria-hidden="true">
-                {(detailQuery.data.coach.display_name[0] ?? "C").toUpperCase()}
-              </span>
+              <Avatar
+                id={detailQuery.data.coach.id}
+                name={detailQuery.data.coach.display_name}
+                photoUrl={detailQuery.data.coach.photo_url}
+                size="lg"
+              />
               <div>
                 <div className={ui.row}>
                   <strong>{detailQuery.data.coach.display_name}</strong>

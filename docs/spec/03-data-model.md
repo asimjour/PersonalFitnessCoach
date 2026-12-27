@@ -20,6 +20,8 @@ CREATE TYPE draft_kind      AS ENUM ('message', 'video_comment', 'session_create
 CREATE TYPE draft_status    AS ENUM ('pending', 'approved', 'rejected', 'superseded');
 CREATE TYPE escalation_reason AS ENUM ('pain', 'health', 'meeting', 'agent_request');
 CREATE TYPE escalation_status AS ENUM ('open', 'acknowledged', 'resolved');
+CREATE TYPE image_purpose     AS ENUM ('actor_photo', 'exercise_image');
+CREATE TYPE image_status      AS ENUM ('pending', 'ready', 'failed');
 ```
 
 ## 3.2 Provenance columns
@@ -40,9 +42,11 @@ CREATE TABLE actors (
   kind          actor_kind NOT NULL,
   role          actor_role NOT NULL DEFAULT 'client',
   display_name  text NOT NULL,
-  email         text NOT NULL DEFAULT '',
-  photo_url     text NOT NULL DEFAULT '',
-  firebase_uid  text UNIQUE,                       -- humans only
+  email          text NOT NULL DEFAULT '',
+  photo_url      text NOT NULL DEFAULT '',
+  photo_image_id uuid REFERENCES images(id),
+  photo_custom   boolean NOT NULL DEFAULT false,
+  firebase_uid   text UNIQUE,                      -- humans only
   unit_pref     unit_pref NOT NULL DEFAULT 'kg',
   timezone      text NOT NULL DEFAULT 'UTC',
   last_active_at timestamptz,                      -- updated on client activity (logs, check-ins, messages)
@@ -280,6 +284,20 @@ CREATE TABLE meetings (
   scheduled_at    timestamptz,
   meet_url        text,                              -- must start with https://meet.google.com/
   handled_by      uuid REFERENCES actors(id),
+  created_at, updated_at
+);
+
+CREATE TABLE images (
+  id            uuid PRIMARY KEY,                    -- client-generated (R-I1)
+  owner_id      uuid NOT NULL REFERENCES actors(id),
+  purpose       image_purpose NOT NULL,
+  status        image_status NOT NULL DEFAULT 'pending',
+  content_type  text NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  size_bytes    bigint NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+  incoming_path text NOT NULL,
+  storage_path  text NOT NULL DEFAULT '',
+  width         integer NOT NULL DEFAULT 0,
+  height        integer NOT NULL DEFAULT 0,
   created_at, updated_at
 );
 ```

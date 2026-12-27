@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useLinkQuery } from "../api/queries/links";
 import { useAuth } from "../auth/AuthProvider";
+import { Avatar } from "../components/Avatar";
 import { ChatThread } from "../components/ChatThread";
 import { ClientBriefCard } from "../components/ClientBriefCard";
 import { ErrorView } from "../components/ErrorView";
@@ -74,7 +75,15 @@ export function CoachClientDetailPage() {
           <Link to="/coach/clients" className={ui.muted}>
             ← Back to Clients
           </Link>
-          <h1 className={ui.pageTitle}>{link.client.display_name}</h1>
+          <div className={ui.row} style={{ marginTop: "var(--space-1)" }}>
+            <Avatar
+              id={link.client.id}
+              name={link.client.display_name}
+              photoUrl={link.client.photo_url}
+              size="lg"
+            />
+            <h1 className={ui.pageTitle}>{link.client.display_name}</h1>
+          </div>
           {isSupervised && (
             <p className={ui.bannerSuccess} style={{ marginTop: "var(--space-2)" }}>
               Coached by {link.coach.display_name} (AI coach), you supervise

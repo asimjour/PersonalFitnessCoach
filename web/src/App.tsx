@@ -17,6 +17,9 @@ const MemberTodayPage = lazy(() =>
 const ChooseCoachPage = lazy(() =>
   import("./member/ChooseCoachPage").then((m) => ({ default: m.ChooseCoachPage })),
 );
+const MemberCoachProfilePage = lazy(() =>
+  import("./member/MemberCoachProfilePage").then((m) => ({ default: m.MemberCoachProfilePage })),
+);
 const MemberSessionPage = lazy(() =>
   import("./member/MemberSessionPage").then((m) => ({ default: m.MemberSessionPage })),
 );
@@ -132,6 +135,7 @@ export function AppRoutes() {
         >
           <Route index element={<MemberTodayPage />} />
           <Route path="coaches" element={<ChooseCoachPage />} />
+          <Route path="coaches/:coachId" element={<MemberCoachProfilePage />} />
           <Route path="sessions/:sessionId" element={<MemberSessionPage />} />
           <Route path="sessions/:sessionId/log" element={<WorkoutLoggerPage />} />
           <Route path="check-in/:logId" element={<CheckInPage />} />

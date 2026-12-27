@@ -5,7 +5,7 @@ These rules are binding. Each has an id (for example **R-Q3**) so tests and code
 ## 4.1 Authentication
 - **R-A1** Every `/v1` request needs `Authorization: Bearer <token>`. Missing or invalid → 401 `unauthenticated`.
 - **R-A2** A token starting with `spk_` is an **agent API key**. Format: `spk_<prefix>_<secret>`, where `prefix` is 8 and `secret` 32 URL-safe random characters. Look up by prefix, compare the SHA-256 of the whole key in constant time, reject if revoked. Update `last_used_at` at most once per minute.
-- **R-A3** Any other token is a **Firebase ID token** (or a dev token when dev auth is on). On the first valid sign-in, create a `human` actor with role `client` from the token's uid, email, name and picture. On later sign-ins, update email and photo; keep a display name the user has changed.
+- **R-A3** Any other token is a **Firebase ID token** (or a dev token when dev auth is on). On the first valid sign-in, create a `human` actor with role `client` from the token's uid, email, name and picture. On later sign-ins, update email; update `photo_url` only while `photo_custom` is `false`; keep a display name the user has changed.
 - **R-A4** The full key is returned once, at creation. Only the prefix is shown afterwards.
 
 ## 4.2 Roles
@@ -57,6 +57,7 @@ For an actor and a coaching link, the **relation** is the first that matches:
 - **R-M3** Invitations: a coach creates single-use tokens valid 14 days. Accepting one links the client even if the coach is not accepting new clients. Accepting your own used invitation again is a no-op; anyone else gets 409; expired gets 410.
 - **R-M4** Linking ends the client's previous active link (`status = ended`, `ended_at`). Re-linking to the current coach is a no-op.
 - **R-M5** Linking emits `link.started`; ending emits `link.ended`.
+- **R-M6** `GET /v1/coaches/{id}` returns `CoachProfileDetail` (`CoachCard` fields plus `supervisor_name` for AI coaches) for any signed-in actor, only when the coach is listed (R-M1), is the caller's own current active coach, is the caller themselves, or the caller is an admin. Otherwise returns 404.
 
 ## 4.6 Session queue
 Definitions for one active link at time *now*:
@@ -152,3 +153,9 @@ Rules:
 
 ## 4.16 Progress
 - **R-PR1** `GET /v1/links/{link_id}/progress?exercise_id=` returns per day: best set weight, best estimated 1RM (Epley: `w × (1 + reps/30)` for reps ≤ 12), total volume (Σ reps × weight), plus all-time personal records (heaviest weight, best estimated 1RM, most reps at a given weight).
+
+## 4.17 Images and profile photos (W9)
+- **R-IM1** `POST /v1/images` accepts `{id, purpose: "actor_photo"|"exercise_image", content_type: "image/jpeg"|"image/png"|"image/webp", size_bytes}` with `1 <= size_bytes <= 10 MB` (idempotent per R-I1). No SVG is ever accepted. Returns a signed single-`PUT` upload URL to `images/incoming/<id>`.
+- **R-IM2** `POST /v1/images/{id}/complete` (owner or admin) checks the incoming object exists and matches `size_bytes`, decodes it as JPEG, PNG or WebP (rejecting fake/non-image files or dimensions > 6000×6000 with 400), resizes preserving aspect ratio to longest side ≤ 1024 px (`actor_photo`) or ≤ 800 px (`exercise_image`), re-encodes as baseline JPEG quality 85 (stripping all EXIF/GPS metadata), writes `images/<id>.jpg`, deletes `images/incoming/<id>`, and marks the image `ready`.
+- **R-IM3** Signed GET URLs for `images/<id>.jpg` expire at the next full hour plus one hour (`Truncate(Hour) + 2h`, with GCS `StartTime = Truncate(Hour)`), producing a stable cacheable URL within each hour. The 180-day video retention job (R-V7) and bucket lifecycle rule (`matchesPrefix: ["videos/"]`) never delete `images/`.
+- **R-IM4** `PUT /v1/me/photo {image_id}` sets a human actor's custom photo (`photo_image_id`, `photo_custom = true`) from their own `ready` `actor_photo` image; `DELETE /v1/me/photo` clears `photo_image_id` and sets `photo_custom = false` to restore the Firebase/Google photo. `PUT /v1/admin/actors/{id}/photo {image_id}` (admin only) sets an AI coach's photo. Every `photo_url` returned by the API resolves to the signed GET URL when a custom photo is set.

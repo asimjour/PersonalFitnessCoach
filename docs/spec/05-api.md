@@ -41,6 +41,8 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 |---|---|---|
 | `GET /v1/me` | any | → `{actor, link?, coach_profile?}`. `link` is the client's active link with its coach; `coach_profile` for coaches |
 | `PATCH /v1/me` | humans | `{display_name?, unit_pref?, timezone?}` → same as GET |
+| `PUT /v1/me/photo` | humans | `{image_id}` → `MeResponse` (sets custom photo, R-IM4) |
+| `DELETE /v1/me/photo` | humans | → `MeResponse` (clears custom photo back to Google photo, R-IM4) |
 | `POST /v1/devices` | humans | `{fcm_token, platform}` → 204 (upsert by token) |
 | `DELETE /v1/devices/{fcm_token}` | humans | → 204 |
 
@@ -51,6 +53,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `POST /v1/admin/agents/{id}/keys` | `{label?}` → `{id, prefix, key}` |
 | `DELETE /v1/admin/keys/{key_id}` | → 204 (revoke) |
 | `POST /v1/admin/actors/{id}/role` | `{role}` → actor (humans: client/coach/admin; agents: coach only) |
+| `PUT /v1/admin/actors/{id}/photo` | `{image_id}` → actor (sets an AI coach's photo, R-IM4) |
 | `PUT /v1/admin/coaches/{id}/supervisor` | `{supervisor_id}` → coach profile (target must be an AI coach; supervisor a human coach or admin) |
 | `POST /v1/admin/assistants` | `{assistant_id, coach_id}` → 201 |
 | `DELETE /v1/admin/assistants/{assistant_id}/{coach_id}` | → 204 |
@@ -60,6 +63,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | Method and path | Who | Body → response |
 |---|---|---|
 | `GET /v1/coaches` | clients | → list of `CoachCard {id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients}` (R-M1) |
+| `GET /v1/coaches/{id}` | any actor | → `CoachProfileDetail` (`CoachCard` fields + `supervisor_name`); 404 unless listed (R-M1), caller's current coach, self, or admin (R-M6) |
 | `POST /v1/me/coach` | clients | `{coach_id}` or `{auto: true}` → `Link` (R-M2) |
 | `PATCH /v1/coach/profile` | coaches | `{bio?, specialties?, accepting_clients?, max_clients?}` → coach profile |
 | `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive, profile_incomplete}`. Server-computed (D-W1-1, R-CP7): `visible_count` counts queued sessions with `visible_from <= now`; `hidden_count` counts queued sessions with `visible_from IS NULL`; `low_queue` is `hidden_count == 0` (R-Q8); `inactive` is `COALESCE(client.last_active_at, link.started_at) <= now - 7 days` (R-T1); `last_check_in` is the latest check-in on the link or `null`; `profile_incomplete` is `true` when `missing_fields` is non-empty |
@@ -106,6 +110,12 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `GET /v1/links/{link_id}/profile` | any relation | → latest `ProfileVersion {version, about, experience_level, training_focus, injury_areas, days_per_week, session_minutes, current_routine, goals, injuries, equipment, schedule, preferences, summary, missing_fields, provenance, created_at}` (version 0 with empty fields if none) |
 | `PATCH /v1/links/{link_id}/profile` | client (not summary), coach side (assistant → draft) | `{base_version, about?, experience_level?, training_focus?, injury_areas?, days_per_week?, session_minutes?, current_routine?, goals?, injuries?, equipment?, schedule?, preferences?, summary?}` → new ProfileVersion (R-CP1 to R-CP7) |
 | `GET /v1/links/{link_id}/profile/versions` | coach side | → list |
+
+### Images (W9)
+| Method and path | Who | Body → response |
+|---|---|---|
+| `POST /v1/images` | any actor | `{id, purpose: "actor_photo"|"exercise_image", content_type: "image/jpeg"|"image/png"|"image/webp", size_bytes}` (≤ 10 MB) → 201 `{image, upload: {url, method: "PUT", headers, expires_at}}` (R-IM1) |
+| `POST /v1/images/{id}/complete` | owner or admin | → `Image {id, purpose, status, width, height, url, created_at}` (R-IM2, R-IM3) |
 
 ### Videos and feedback
 | Method and path | Who | Body → response |
