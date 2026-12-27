@@ -45,6 +45,9 @@ const MemberChatPage = lazy(() =>
   import("./member/MemberChatPage").then((m) => ({ default: m.MemberChatPage })),
 );
 const MePage = lazy(() => import("./member/MePage").then((m) => ({ default: m.MePage })));
+const MemberAboutMePage = lazy(() =>
+  import("./member/MemberAboutMePage").then((m) => ({ default: m.MemberAboutMePage })),
+);
 
 const CoachShell = lazy(() =>
   import("./coach/CoachShell").then((m) => ({ default: m.CoachShell })),
@@ -139,6 +142,7 @@ export function AppRoutes() {
           <Route path="videos/:threadId" element={<MemberVideoThreadPage />} />
           <Route path="chat" element={<MemberChatPage />} />
           <Route path="me" element={<MePage />} />
+          <Route path="about-me" element={<MemberAboutMePage />} />
         </Route>
 
         <Route

@@ -197,15 +197,22 @@ CREATE TABLE check_ins (
 ## 3.6 Client profile (versioned, append-only)
 ```sql
 CREATE TABLE client_profile_versions (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  client_id    uuid NOT NULL REFERENCES actors(id),
-  version      integer NOT NULL,                     -- 1, 2, 3 … per client
-  goals        text NOT NULL DEFAULT '',
-  injuries     text NOT NULL DEFAULT '',
-  equipment    text NOT NULL DEFAULT '',
-  schedule     text NOT NULL DEFAULT '',
-  preferences  text NOT NULL DEFAULT '',
-  summary      text NOT NULL DEFAULT '',
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id        uuid NOT NULL REFERENCES actors(id),
+  version          integer NOT NULL,                     -- 1, 2, 3 … per client
+  about            text NOT NULL DEFAULT '',
+  experience_level text NOT NULL DEFAULT '' CHECK (experience_level IN ('', 'beginner', 'intermediate', 'advanced')),
+  training_focus   text[] NOT NULL DEFAULT '{}',
+  injury_areas     text[] NOT NULL DEFAULT '{}',         -- R-L4 body-area list
+  days_per_week    integer CHECK (days_per_week IS NULL OR (days_per_week BETWEEN 0 AND 7)),
+  session_minutes  integer CHECK (session_minutes IS NULL OR (session_minutes BETWEEN 10 AND 240)),
+  current_routine  text NOT NULL DEFAULT '',
+  goals            text NOT NULL DEFAULT '',
+  injuries         text NOT NULL DEFAULT '',
+  equipment        text NOT NULL DEFAULT '',
+  schedule         text NOT NULL DEFAULT '',
+  preferences      text NOT NULL DEFAULT '',
+  summary          text NOT NULL DEFAULT '',
   -- provenance columns (§3.2)
   created_at,
   UNIQUE (client_id, version)

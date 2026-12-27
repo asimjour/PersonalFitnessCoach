@@ -79,7 +79,7 @@ export function ChooseCoachPage() {
       await pickCoach.mutateAsync({ coach_id: action.coach.id });
     }
     setPendingAction(null);
-    navigate("/app", { replace: true });
+    navigate(isFirstSignIn ? "/app/about-me?onboarding=1" : "/app", { replace: true });
   };
 
   const requestLinkAction = (action: { kind: "pick"; coach: CoachCard } | { kind: "auto" }) => {

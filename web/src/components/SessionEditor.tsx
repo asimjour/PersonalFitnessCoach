@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useCreateExerciseMutation, useExercisesQuery } from "../api/queries/exercises";
 import type { CreateSessionRequest, PlanExerciseInput, Session } from "../api/queries/sessions";
+import { ClientBriefSidePanel } from "./ClientBriefCard";
+import briefStyles from "./ClientBriefCard.module.css";
 import { ErrorView } from "./ErrorView";
 import { WeightInput } from "./WeightInput";
 import type { WeightUnit } from "../lib/units";
@@ -18,6 +20,7 @@ interface ExerciseDraftRow {
 }
 
 interface SessionEditorProps {
+  linkId?: string;
   unit: WeightUnit;
   initialSession?: Session | null;
   initialValues?: {
@@ -40,6 +43,7 @@ function nextKey(): string {
 }
 
 export function SessionEditor({
+  linkId,
   unit,
   initialSession,
   initialValues,
@@ -182,7 +186,7 @@ export function SessionEditor({
     await onSubmit(payload);
   };
 
-  return (
+  const editorForm = (
     <form className={ui.card} onSubmit={(e) => void handleSubmit(e)}>
       {isVisibleWarning && (
         <div className={ui.bannerWarning} role="alert">
@@ -475,5 +479,16 @@ export function SessionEditor({
         )}
       </div>
     </form>
+  );
+
+  if (!linkId) {
+    return editorForm;
+  }
+
+  return (
+    <div className={briefStyles.editorWithBrief}>
+      {editorForm}
+      <ClientBriefSidePanel linkId={linkId} />
+    </div>
   );
 }

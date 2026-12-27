@@ -622,6 +622,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/profile/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List server-defined client profile intake options and display labels (R-CP7) */
+        get: operations["getProfileOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/links/{link_id}/profile": {
         parameters: {
             query?: never;
@@ -1154,6 +1171,7 @@ export interface components {
             last_check_in: components["schemas"]["CheckIn"] | null;
             low_queue: boolean;
             inactive: boolean;
+            profile_incomplete: boolean;
         };
         ClientSummaryPage: {
             items: components["schemas"]["ClientSummary"][];
@@ -1425,8 +1443,25 @@ export interface components {
             days: components["schemas"]["DailyProgress"][];
             records: components["schemas"]["PersonalRecords"];
         };
+        LabeledOption: {
+            value: string;
+            label: string;
+        };
+        ProfileOptionsResponse: {
+            experience_levels: components["schemas"]["LabeledOption"][];
+            training_focuses: components["schemas"]["LabeledOption"][];
+            injury_areas: components["schemas"]["LabeledOption"][];
+        };
         PatchProfileRequest: {
             base_version: number;
+            about?: string;
+            /** @enum {string} */
+            experience_level?: "" | "beginner" | "intermediate" | "advanced";
+            training_focus?: string[];
+            injury_areas?: string[];
+            days_per_week?: number | null;
+            session_minutes?: number | null;
+            current_routine?: string;
             goals?: string;
             injuries?: string;
             equipment?: string;
@@ -1436,12 +1471,21 @@ export interface components {
         };
         ProfileVersion: {
             version: number;
+            about: string;
+            /** @enum {string} */
+            experience_level: "" | "beginner" | "intermediate" | "advanced";
+            training_focus: string[];
+            injury_areas: string[];
+            days_per_week: number | null;
+            session_minutes: number | null;
+            current_routine: string;
             goals: string;
             injuries: string;
             equipment: string;
             schedule: string;
             preferences: string;
             summary: string;
+            missing_fields: string[];
             provenance: components["schemas"]["Provenance"];
             /** Format: date-time */
             created_at: string;
@@ -2953,6 +2997,27 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getProfileOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Profile option lists */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileOptionsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     getLinkProfile: {

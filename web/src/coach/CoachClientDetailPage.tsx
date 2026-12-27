@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useLinkQuery } from "../api/queries/links";
 import { useAuth } from "../auth/AuthProvider";
 import { ChatThread } from "../components/ChatThread";
+import { ClientBriefCard } from "../components/ClientBriefCard";
 import { ErrorView } from "../components/ErrorView";
 import { HistoryList } from "../components/HistoryList";
 import { ProfileEditor } from "../components/ProfileEditor";
@@ -102,12 +103,15 @@ export function CoachClientDetailPage() {
       {tab === "history" && <HistoryList linkId={link.id} unit={unit} timezone={timezone} />}
       {tab === "progress" && <ProgressView linkId={link.id} unit={unit} />}
       {tab === "profile" && (
-        <ProfileEditor
-          linkId={link.id}
-          allowSummary={true}
-          showVersions={true}
-          timezone={timezone}
-        />
+        <div className={ui.stack}>
+          <ClientBriefCard linkId={link.id} />
+          <ProfileEditor
+            linkId={link.id}
+            allowSummary={true}
+            showVersions={true}
+            timezone={timezone}
+          />
+        </div>
       )}
       {tab === "videos" && <CoachClientVideosTab linkId={link.id} timezone={timezone} />}
       {tab === "chat" && <ChatThread linkId={link.id} viewerRole="coach" timezone={timezone} />}

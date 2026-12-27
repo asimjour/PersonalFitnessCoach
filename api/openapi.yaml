@@ -1278,6 +1278,21 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/profile/options:
+    get:
+      summary: List server-defined client profile intake options and display labels (R-CP7)
+      operationId: getProfileOptions
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Profile option lists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileOptionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /v1/links/{link_id}/profile:
     get:
       summary: Get latest version of client profile (version 0 if none)
@@ -2483,7 +2498,7 @@ components:
     ClientSummary:
       type: object
       additionalProperties: false
-      required: [link_id, client, coach, started_at, last_active_at, visible_count, hidden_count, last_check_in, low_queue, inactive]
+      required: [link_id, client, coach, started_at, last_active_at, visible_count, hidden_count, last_check_in, low_queue, inactive, profile_incomplete]
       properties:
         link_id:
           type: string
@@ -2509,6 +2524,8 @@ components:
         low_queue:
           type: boolean
         inactive:
+          type: boolean
+        profile_incomplete:
           type: boolean
     ClientSummaryPage:
       type: object
@@ -3086,6 +3103,32 @@ components:
             $ref: "#/components/schemas/DailyProgress"
         records:
           $ref: "#/components/schemas/PersonalRecords"
+    LabeledOption:
+      type: object
+      additionalProperties: false
+      required: [value, label]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+    ProfileOptionsResponse:
+      type: object
+      additionalProperties: false
+      required: [experience_levels, training_focuses, injury_areas]
+      properties:
+        experience_levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabeledOption"
+        training_focuses:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabeledOption"
+        injury_areas:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabeledOption"
     PatchProfileRequest:
       type: object
       additionalProperties: false
@@ -3093,6 +3136,25 @@ components:
       properties:
         base_version:
           type: integer
+        about:
+          type: string
+        experience_level:
+          type: string
+          enum: ["", beginner, intermediate, advanced]
+        training_focus:
+          type: array
+          items:
+            type: string
+        injury_areas:
+          type: array
+          items:
+            type: string
+        days_per_week:
+          type: ["integer", "null"]
+        session_minutes:
+          type: ["integer", "null"]
+        current_routine:
+          type: string
         goals:
           type: string
         injuries:
@@ -3108,10 +3170,46 @@ components:
     ProfileVersion:
       type: object
       additionalProperties: false
-      required: [version, goals, injuries, equipment, schedule, preferences, summary, provenance, created_at]
+      required:
+        - version
+        - about
+        - experience_level
+        - training_focus
+        - injury_areas
+        - days_per_week
+        - session_minutes
+        - current_routine
+        - goals
+        - injuries
+        - equipment
+        - schedule
+        - preferences
+        - summary
+        - missing_fields
+        - provenance
+        - created_at
       properties:
         version:
           type: integer
+        about:
+          type: string
+        experience_level:
+          type: string
+          enum: ["", beginner, intermediate, advanced]
+        training_focus:
+          type: array
+          items:
+            type: string
+        injury_areas:
+          type: array
+          items:
+            type: string
+        days_per_week:
+          type: ["integer", "null"]
+        session_minutes:
+          type: ["integer", "null"]
+        current_routine:
+          type: string
         goals:
           type: string
         injuries:
@@ -3124,6 +3222,10 @@ components:
           type: string
         summary:
           type: string
+        missing_fields:
+          type: array
+          items:
+            type: string
         provenance:
           $ref: "#/components/schemas/Provenance"
         created_at:

@@ -96,4 +96,17 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Avoids adding new admin endpoints while giving `/admin` complete reload-safe server state (thin client W-1) and zero N+1 queries.
 - **Files touched:** `docs/spec/05-api.md`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`, `server/internal/db/queries/actors.sql`, `server/internal/db/actors.sql.go`, `server/internal/domain/actors/service.go`, `server/internal/httpapi/w7_api_test.go`.
 
+---
+
+## W8 — Guided "About me" for members
+
+### D-W8-1: Nullable `days_per_week` / `session_minutes`, 8-step `missing_fields` contract, and `ClientSummary.profile_incomplete`
+- **Question:** How should the server distinguish "0 days/week" from "unanswered", which fields count toward `missing_fields` for `"Finish your profile (n of 8)"`, and how should the Coach Clients list know a client has missing fields without N+1 browser fetches?
+- **Decision:**
+  1. Store `days_per_week` (`0..7`) and `session_minutes` (`10..240`) as nullable SQL integers (`INTEGER NULL`) so `0` is a valid answer distinct from `null` (unanswered).
+  2. Define the 8 `missing_fields` keys on the server in `profile.ComputeMissingFields`: `about`, `experience_level`, `training_focus`, `goals`, `injuries` (empty when both `injury_areas` and `injuries` text are empty; step 5 offers a "No current injuries" quick action setting `injuries: "None"`), `current_routine` (empty when `days_per_week`, `session_minutes`, and `current_routine` are all empty), `equipment`, and `schedule` (empty when both `schedule` and `preferences` are empty).
+  3. Add server-computed `profile_incomplete: boolean` to `ClientSummary` on `GET /v1/clients`, batch-loaded via `ListLatestClientProfileVersionsByClientIDs`.
+- **Why:** Keeps all completeness rules and validation strictly on the server (W-1), gives an exact `n of 8` count, and avoids N+1 queries on `/coach/clients`.
+- **Files touched:** `server/internal/db/migrations/00010_client_profile_intake.sql`, `server/internal/db/queries/profile.sql`, `server/internal/domain/profile/service.go`, `server/internal/domain/matching/service.go`, `api/openapi.yaml`, `server/internal/httpapi/openapi_embed.yaml`.
+
 

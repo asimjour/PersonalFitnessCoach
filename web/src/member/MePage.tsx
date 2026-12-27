@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useUpdateMeMutation } from "../api/queries/me";
 import { ErrorView } from "../components/ErrorView";
 import { ProfileEditor } from "../components/ProfileEditor";
+import { INTAKE_STEPS } from "./MemberAboutMePage";
 import ui from "../styles/ui.module.css";
 
 export function MePage() {
@@ -136,6 +137,31 @@ export function MePage() {
 
       {me?.link && (
         <section className={ui.stack} aria-label="Training profile">
+          <div className={ui.card}>
+            <div className={ui.rowBetween}>
+              <div>
+                <h2 className={ui.sectionTitle}>About me</h2>
+                <p className={ui.muted} style={{ margin: "var(--space-1) 0 0" }}>
+                  Reopen the guided profile flow on any step.
+                </p>
+              </div>
+              <Link to="/app/about-me" className={ui.primaryButton}>
+                Edit my profile
+              </Link>
+            </div>
+            <div className={ui.row}>
+              {INTAKE_STEPS.map((step) => (
+                <Link
+                  key={step.key}
+                  to={`/app/about-me?step=${step.key}`}
+                  className={ui.secondaryButton}
+                >
+                  {step.title}
+                </Link>
+              ))}
+            </div>
+          </div>
+
           <ProfileEditor
             linkId={me.link.id}
             allowSummary={false}

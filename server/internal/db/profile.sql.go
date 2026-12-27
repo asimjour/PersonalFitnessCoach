@@ -15,6 +15,13 @@ const createClientProfileVersion = `-- name: CreateClientProfileVersion :one
 INSERT INTO client_profile_versions (
   client_id,
   version,
+  about,
+  experience_level,
+  training_focus,
+  injury_areas,
+  days_per_week,
+  session_minutes,
+  current_routine,
   goals,
   injuries,
   equipment,
@@ -28,13 +35,20 @@ INSERT INTO client_profile_versions (
   edited_before_approval,
   created_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+RETURNING id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, about, experience_level, training_focus, injury_areas, days_per_week, session_minutes, current_routine
 `
 
 type CreateClientProfileVersionParams struct {
 	ClientID             pgtype.UUID
 	Version              int32
+	About                string
+	ExperienceLevel      string
+	TrainingFocus        []string
+	InjuryAreas          []string
+	DaysPerWeek          pgtype.Int4
+	SessionMinutes       pgtype.Int4
+	CurrentRoutine       string
 	Goals                string
 	Injuries             string
 	Equipment            string
@@ -53,6 +67,13 @@ func (q *Queries) CreateClientProfileVersion(ctx context.Context, arg CreateClie
 	row := q.db.QueryRow(ctx, createClientProfileVersion,
 		arg.ClientID,
 		arg.Version,
+		arg.About,
+		arg.ExperienceLevel,
+		arg.TrainingFocus,
+		arg.InjuryAreas,
+		arg.DaysPerWeek,
+		arg.SessionMinutes,
+		arg.CurrentRoutine,
 		arg.Goals,
 		arg.Injuries,
 		arg.Equipment,
@@ -83,12 +104,19 @@ func (q *Queries) CreateClientProfileVersion(ctx context.Context, arg CreateClie
 		&i.ApprovedBy,
 		&i.EditedBeforeApproval,
 		&i.CreatedAt,
+		&i.About,
+		&i.ExperienceLevel,
+		&i.TrainingFocus,
+		&i.InjuryAreas,
+		&i.DaysPerWeek,
+		&i.SessionMinutes,
+		&i.CurrentRoutine,
 	)
 	return i, err
 }
 
 const getLatestClientProfileVersion = `-- name: GetLatestClientProfileVersion :one
-SELECT id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at
+SELECT id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, about, experience_level, training_focus, injury_areas, days_per_week, session_minutes, current_routine
 FROM client_profile_versions
 WHERE client_id = $1
 ORDER BY version DESC
@@ -114,12 +142,19 @@ func (q *Queries) GetLatestClientProfileVersion(ctx context.Context, clientID pg
 		&i.ApprovedBy,
 		&i.EditedBeforeApproval,
 		&i.CreatedAt,
+		&i.About,
+		&i.ExperienceLevel,
+		&i.TrainingFocus,
+		&i.InjuryAreas,
+		&i.DaysPerWeek,
+		&i.SessionMinutes,
+		&i.CurrentRoutine,
 	)
 	return i, err
 }
 
 const listClientProfileVersions = `-- name: ListClientProfileVersions :many
-SELECT id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at
+SELECT id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, about, experience_level, training_focus, injury_areas, days_per_week, session_minutes, current_routine
 FROM client_profile_versions
 WHERE client_id = $1
   AND ($3::integer IS NULL OR version < $3::integer)
@@ -158,6 +193,63 @@ func (q *Queries) ListClientProfileVersions(ctx context.Context, arg ListClientP
 			&i.ApprovedBy,
 			&i.EditedBeforeApproval,
 			&i.CreatedAt,
+			&i.About,
+			&i.ExperienceLevel,
+			&i.TrainingFocus,
+			&i.InjuryAreas,
+			&i.DaysPerWeek,
+			&i.SessionMinutes,
+			&i.CurrentRoutine,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestClientProfileVersionsByClientIDs = `-- name: ListLatestClientProfileVersionsByClientIDs :many
+SELECT DISTINCT ON (client_id) id, client_id, version, goals, injuries, equipment, schedule, preferences, summary, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, about, experience_level, training_focus, injury_areas, days_per_week, session_minutes, current_routine
+FROM client_profile_versions
+WHERE client_id = ANY($1::uuid[])
+ORDER BY client_id, version DESC
+`
+
+func (q *Queries) ListLatestClientProfileVersionsByClientIDs(ctx context.Context, dollar_1 []pgtype.UUID) ([]ClientProfileVersion, error) {
+	rows, err := q.db.Query(ctx, listLatestClientProfileVersionsByClientIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientProfileVersion{}
+	for rows.Next() {
+		var i ClientProfileVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientID,
+			&i.Version,
+			&i.Goals,
+			&i.Injuries,
+			&i.Equipment,
+			&i.Schedule,
+			&i.Preferences,
+			&i.Summary,
+			&i.AuthorID,
+			&i.AuthorKind,
+			&i.DraftID,
+			&i.ApprovedBy,
+			&i.EditedBeforeApproval,
+			&i.CreatedAt,
+			&i.About,
+			&i.ExperienceLevel,
+			&i.TrainingFocus,
+			&i.InjuryAreas,
+			&i.DaysPerWeek,
+			&i.SessionMinutes,
+			&i.CurrentRoutine,
 		); err != nil {
 			return nil, err
 		}

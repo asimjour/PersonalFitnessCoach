@@ -116,6 +116,7 @@ describe("W1 Coach screens: Profile, Invitations, Clients, Exercises", () => {
               last_check_in: null,
               low_queue: true,
               inactive: true,
+              profile_incomplete: true,
             },
           ],
           next_cursor: null,

@@ -62,7 +62,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `GET /v1/coaches` | clients | → list of `CoachCard {id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients}` (R-M1) |
 | `POST /v1/me/coach` | clients | `{coach_id}` or `{auto: true}` → `Link` (R-M2) |
 | `PATCH /v1/coach/profile` | coaches | `{bio?, specialties?, accepting_clients?, max_clients?}` → coach profile |
-| `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive}`. Server-computed (D-W1-1): `visible_count` counts queued sessions with `visible_from <= now`; `hidden_count` counts queued sessions with `visible_from IS NULL`; `low_queue` is `hidden_count == 0` (R-Q8); `inactive` is `COALESCE(client.last_active_at, link.started_at) <= now - 7 days` (R-T1); `last_check_in` is the latest check-in on the link or `null` |
+| `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive, profile_incomplete}`. Server-computed (D-W1-1, R-CP7): `visible_count` counts queued sessions with `visible_from <= now`; `hidden_count` counts queued sessions with `visible_from IS NULL`; `low_queue` is `hidden_count == 0` (R-Q8); `inactive` is `COALESCE(client.last_active_at, link.started_at) <= now - 7 days` (R-T1); `last_check_in` is the latest check-in on the link or `null`; `profile_incomplete` is `true` when `missing_fields` is non-empty |
 | `GET /v1/links/{link_id}` | any relation | → `Link {id, coach, client, status, source, started_at, ended_at}` |
 | `POST /v1/invitations` | coaches | → 201 `{id, token, url, expires_at}` (`url` is `PUBLIC_URL + "/invite/" + token`, W-H3) |
 | `GET /v1/invitations` | coaches | → list |
@@ -102,8 +102,9 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 ### Client profile
 | Method and path | Who | Body → response |
 |---|---|---|
-| `GET /v1/links/{link_id}/profile` | any relation | → latest `ProfileVersion {version, goals, injuries, equipment, schedule, preferences, summary, provenance, created_at}` (version 0 with empty fields if none) |
-| `PATCH /v1/links/{link_id}/profile` | client (not summary), coach side (assistant → draft) | `{base_version, goals?, injuries?, equipment?, schedule?, preferences?, summary?}` → new ProfileVersion (R-CP1 to R-CP4) |
+| `GET /v1/profile/options` | any actor | → `{experience_levels: [{value, label}], training_focuses: [{value, label}], injury_areas: [{value, label}]}` (R-CP7) |
+| `GET /v1/links/{link_id}/profile` | any relation | → latest `ProfileVersion {version, about, experience_level, training_focus, injury_areas, days_per_week, session_minutes, current_routine, goals, injuries, equipment, schedule, preferences, summary, missing_fields, provenance, created_at}` (version 0 with empty fields if none) |
+| `PATCH /v1/links/{link_id}/profile` | client (not summary), coach side (assistant → draft) | `{base_version, about?, experience_level?, training_focus?, injury_areas?, days_per_week?, session_minutes?, current_routine?, goals?, injuries?, equipment?, schedule?, preferences?, summary?}` → new ProfileVersion (R-CP1 to R-CP7) |
 | `GET /v1/links/{link_id}/profile/versions` | coach side | → list |
 
 ### Videos and feedback

@@ -19,6 +19,7 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/actors"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/escalations"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/profile"
 )
 
 const (
@@ -83,16 +84,17 @@ type ClientCheckInSummary struct {
 
 // ClientSummary summarizes an active coached client (docs/spec/05-api.md §5.2).
 type ClientSummary struct {
-	LinkID       string                `json:"link_id"`
-	Client       actors.ActorView      `json:"client"`
-	Coach        ClientCoachRef        `json:"coach"`
-	StartedAt    time.Time             `json:"started_at"`
-	LastActiveAt *time.Time            `json:"last_active_at"`
-	VisibleCount int32                 `json:"visible_count"`
-	HiddenCount  int32                 `json:"hidden_count"`
-	LastCheckIn  *ClientCheckInSummary `json:"last_check_in"`
-	LowQueue     bool                  `json:"low_queue"`
-	Inactive     bool                  `json:"inactive"`
+	LinkID            string                `json:"link_id"`
+	Client            actors.ActorView      `json:"client"`
+	Coach             ClientCoachRef        `json:"coach"`
+	StartedAt         time.Time             `json:"started_at"`
+	LastActiveAt      *time.Time            `json:"last_active_at"`
+	VisibleCount      int32                 `json:"visible_count"`
+	HiddenCount       int32                 `json:"hidden_count"`
+	LastCheckIn       *ClientCheckInSummary `json:"last_check_in"`
+	LowQueue          bool                  `json:"low_queue"`
+	Inactive          bool                  `json:"inactive"`
+	ProfileIncomplete bool                  `json:"profile_incomplete"`
 }
 
 // ClientSummaryPage is a cursor-paginated list of ClientSummary.
@@ -445,10 +447,13 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 	}
 
 	linkIDs := make([]pgtype.UUID, 0, len(rows))
+	clientIDs := make([]pgtype.UUID, 0, len(rows))
 	for _, r := range rows {
 		linkIDs = append(linkIDs, r.LinkID)
+		clientIDs = append(clientIDs, r.ClientID)
 	}
 	latestCheckIns := make(map[string]*ClientCheckInSummary, len(rows))
+	latestProfiles := make(map[string]db.ClientProfileVersion, len(rows))
 	if len(linkIDs) > 0 {
 		ciRows, err := q.ListLatestCheckInsForLinks(ctx, linkIDs)
 		if err != nil {
@@ -470,22 +475,36 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 				CreatedAt:    ci.CreatedAt.Time.UTC(),
 			}
 		}
+
+		profRows, err := q.ListLatestClientProfileVersionsByClientIDs(ctx, clientIDs)
+		if err != nil {
+			return ClientSummaryPage{}, fmt.Errorf("load latest client profiles: %w", err)
+		}
+		for _, pv := range profRows {
+			latestProfiles[db.UUIDString(pv.ClientID)] = pv
+		}
 	}
 
 	inactiveCutoff := now.Add(-inactivityThreshold)
 	items := make([]ClientSummary, 0, len(rows))
 	for _, r := range rows {
 		linkIDStr := db.UUIDString(r.LinkID)
+		clientIDStr := db.UUIDString(r.ClientID)
 		startedAt := r.StartedAt.Time.UTC()
 		lastActive := db.TimePtr(r.ClientLastActiveAt)
 		activityAnchor := startedAt
 		if lastActive != nil {
 			activityAnchor = *lastActive
 		}
+		var profPtr *db.ClientProfileVersion
+		if pv, ok := latestProfiles[clientIDStr]; ok {
+			pvCopy := pv
+			profPtr = &pvCopy
+		}
 		items = append(items, ClientSummary{
 			LinkID: linkIDStr,
 			Client: actors.ActorView{
-				ID:           db.UUIDString(r.ClientID),
+				ID:           clientIDStr,
 				Kind:         string(r.ClientKind),
 				Role:         string(r.ClientRole),
 				DisplayName:  r.ClientDisplayName,
@@ -501,13 +520,14 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 				DisplayName: r.CoachDisplayName,
 				Kind:        string(r.CoachKind),
 			},
-			StartedAt:    startedAt,
-			LastActiveAt: lastActive,
-			VisibleCount: r.VisibleCount,
-			HiddenCount:  r.HiddenCount,
-			LastCheckIn:  latestCheckIns[linkIDStr],
-			LowQueue:     r.HiddenCount == 0,
-			Inactive:     !activityAnchor.After(inactiveCutoff),
+			StartedAt:         startedAt,
+			LastActiveAt:      lastActive,
+			VisibleCount:      r.VisibleCount,
+			HiddenCount:       r.HiddenCount,
+			LastCheckIn:       latestCheckIns[linkIDStr],
+			LowQueue:          r.HiddenCount == 0,
+			Inactive:          !activityAnchor.After(inactiveCutoff),
+			ProfileIncomplete: profile.IsIncomplete(profPtr),
 		})
 	}
 	return ClientSummaryPage{Items: items, NextCursor: nextCursor}, nil

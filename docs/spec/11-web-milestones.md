@@ -158,3 +158,27 @@ Build in this order, after the server milestones each one depends on (table belo
 - **J-9** The admin promotes a newly signed-in user to coach from `/admin`; that user's next page load shows the coach view. Creating an agent shows its key once with a Copy button and warning; reloading shows only the prefix. Admin can issue/revoke keys, set an AI coach's supervisor, and link/unlink an assistant.
 - Component tests for `AdminPage` and unit tests for sign-out `localStorage` cleanup pass in `make web-check`.
 - Production build (`npm run build`) main entry chunk is under 500 kB minified.
+
+---
+
+## W8. Guided "About me" for members
+**Server first**
+- Migration adding `about`, `experience_level`, `training_focus`, `injury_areas`, `days_per_week`, `session_minutes`, `current_routine` to `client_profile_versions` (R-CP6).
+- `GET /v1/profile/options` returning labeled lists for `experience_levels`, `training_focuses`, and `injury_areas` (R-CP7).
+- `missing_fields` computed on the server on `ProfileVersion`, and `profile_incomplete` on `ClientSummary` (R-CP7).
+- Validation on all new fields; clients still forbidden from writing `summary` (R-CP3, R-CP6).
+
+**Member view (W-M5)**
+- 8-step guided `/app/about-me` flow (one question per screen, progress bar, Back/Skip/Next, one-line coach visibility notice before step 1, immediate partial save with `base_version` per step, resume at first missing step).
+- Starts right after first getting a coach (with "Later"), linked from Today (`"Finish your profile (n of 8)"`) while `missing_fields` is non-empty, and reopenable on any step from Me (`"Edit my profile"`).
+
+**Coach view (W-C3)**
+- Readable "Client brief" card at the top of the client's Profile tab above the editor and version history.
+- Collapsible "Client brief" side panel in the Session editor with injury areas pinned at the top.
+- Clients list marks clients whose profile still has missing fields (`profile_incomplete`).
+
+**Done when**
+- **J-10** Member completes the guided flow, leaves at step 4 and resumes from Today's `"Finish your profile"` card, completes the remaining steps, then reopens and edits a step later from Me.
+- **J-10b** Coach sees the client brief on the Profile tab and inside the collapsible Session editor side panel (with injury areas at the top), and writes a session from it.
+- **J-10c** Member cannot write `summary` (403); invalid option values or out-of-range numbers return 400.
+- Component tests cover every step of the guided flow and the coach brief/panel.

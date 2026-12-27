@@ -69,6 +69,8 @@ test("J-1 Join by picking: coach updates profile, member sets lb and picks coach
     await expectAccessible(memberPage, "Member Choose Coach (J-1)");
 
     await memberPage.getByRole("button", { name: `Pick ${saraName}` }).click();
+    await expect(memberPage).toHaveURL(/\/app\/about-me/);
+    await memberPage.getByRole("button", { name: "Later" }).click();
     await expect(memberPage.getByText("Your coach is preparing your sessions")).toBeVisible();
     await expectAccessible(memberPage, "Member Today after picking coach (J-1)");
 
@@ -149,6 +151,8 @@ test("J-1b Join by invitation: coach creates invite, member accepts signed-out l
     await expectAccessible(m1Page, "Invite detail (J-1b)");
 
     await m1Page.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(m1Page).toHaveURL(/\/app\/about-me/);
+    await m1Page.getByRole("button", { name: "Later" }).click();
     await expect(m1Page).toHaveURL(/\/app$/);
     await expect(m1Page.getByText(/Coach:\s*Sara/)).toBeVisible();
     await expect(m1Page.getByText("Your coach is preparing your sessions")).toBeVisible();
@@ -241,6 +245,8 @@ test("J-1c Auto-assign and AI label: member sees AI coach badge and auto-assigns
     await expectAccessible(memberPage, "Member Choose AI Coach (J-1c)");
 
     await memberPage.getByRole("button", { name: "Assign me a coach" }).click();
+    await expect(memberPage).toHaveURL(/\/app\/about-me/);
+    await memberPage.getByRole("button", { name: "Later" }).click();
     await expect(memberPage.getByText("Your coach is preparing your sessions")).toBeVisible();
   } finally {
     await memberCtx.close();

@@ -121,6 +121,7 @@ export function CoachQueueTab({ linkId, unit, timezone }: CoachQueueTabProps) {
 
       {showCreate && (
         <SessionEditor
+          linkId={linkId}
           unit={unit}
           submitLabel="Create session"
           submitting={createMutation.isPending}
@@ -133,6 +134,7 @@ export function CoachQueueTab({ linkId, unit, timezone }: CoachQueueTabProps) {
       {editing && (
         <SessionEditor
           key={editing.id}
+          linkId={linkId}
           unit={unit}
           initialSession={editing}
           isVisibleWarning={editing.visibility === "visible"}

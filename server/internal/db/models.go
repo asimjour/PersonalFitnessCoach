@@ -681,6 +681,13 @@ type ClientProfileVersion struct {
 	ApprovedBy           pgtype.UUID
 	EditedBeforeApproval bool
 	CreatedAt            pgtype.Timestamptz
+	About                string
+	ExperienceLevel      string
+	TrainingFocus        []string
+	InjuryAreas          []string
+	DaysPerWeek          pgtype.Int4
+	SessionMinutes       pgtype.Int4
+	CurrentRoutine       string
 }
 
 type ClockOffset struct {

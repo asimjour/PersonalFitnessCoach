@@ -219,6 +219,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/links/{link_id}/progress", h.getLinkProgress)
 
 		// Client profile
+		r.Get("/profile/options", h.getProfileOptions)
 		r.Get("/links/{link_id}/profile", h.getLinkProfile)
 		r.Patch("/links/{link_id}/profile", h.patchLinkProfile)
 		r.Get("/links/{link_id}/profile/versions", h.listLinkProfileVersions)

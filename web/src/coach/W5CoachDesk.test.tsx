@@ -75,6 +75,7 @@ const clientsPage: ClientSummaryPage = {
       last_check_in: null,
       low_queue: true,
       inactive: true,
+      profile_incomplete: false,
     },
   ],
   next_cursor: null,

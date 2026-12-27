@@ -89,7 +89,10 @@ export function CoachClientsPage() {
                       {item.inactive && (
                         <span className={`${ui.badge} ${ui.badgeDanger}`}>Inactive</span>
                       )}
-                      {!item.low_queue && !item.inactive && (
+                      {item.profile_incomplete && (
+                        <span className={`${ui.badge} ${ui.badgeWarning}`}>Profile incomplete</span>
+                      )}
+                      {!item.low_queue && !item.inactive && !item.profile_incomplete && (
                         <span className={`${ui.badge} ${ui.badgeSuccess}`}>On track</span>
                       )}
                     </div>

@@ -64,9 +64,10 @@ export function InvitePage() {
   }
 
   const handleAccept = async () => {
+    const hadLink = Boolean(me.link);
     try {
       await acceptMutation.mutateAsync(token);
-      navigate("/app", { replace: true });
+      navigate(hadLink ? "/app" : "/app/about-me?onboarding=1", { replace: true });
     } catch {
       // Error rendered below
     }
