@@ -35,7 +35,9 @@ test("J-9 Admin page: promote user to coach, create agent showing key once then 
     // 2. Admin signs in and lands on /admin.
     await signInDevUI(adminPage, "admin-j9", "admin@example.com", "Admin");
     await expect(adminPage).toHaveURL(/\/admin$/);
-    await expect(adminPage.getByRole("heading", { name: "Admin", exact: true })).toBeVisible();
+    await expect(
+      adminPage.getByRole("heading", { level: 1, name: "Admin", exact: true }),
+    ).toBeVisible();
     await expectAccessible(adminPage, "J-9 /admin initial");
 
     // 3. Admin promotes newly signed-in user to coach from /admin.
