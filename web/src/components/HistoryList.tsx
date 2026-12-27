@@ -3,6 +3,7 @@ import { useLinkHistoryQuery } from "../api/queries/history";
 import { useServerTimeQuery } from "../api/queries/time";
 import { Empty } from "./Empty";
 import { ErrorView } from "./ErrorView";
+import { ExerciseImage } from "./ExerciseImage";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { formatDateTime } from "../lib/format";
 import { formatWeight, type WeightUnit } from "../lib/units";
@@ -85,6 +86,24 @@ export function HistoryList({
             </div>
 
             <ProvenanceBadge provenance={entry.session.provenance} />
+
+            {entry.session.exercises.length > 0 && (
+              <div className={ui.row} style={{ flexWrap: "wrap" }}>
+                {entry.session.exercises.map((pe) => (
+                  <ExerciseImage
+                    key={pe.id}
+                    name={pe.exercise.name}
+                    muscleGroup={pe.exercise.muscle_group}
+                    imageUrl={pe.exercise.image_url}
+                    imageAuthor={pe.exercise.image_author}
+                    imageLicense={pe.exercise.image_license}
+                    imageLicenseUrl={pe.exercise.image_license_url}
+                    imageSourceUrl={pe.exercise.image_source_url}
+                    size="sm"
+                  />
+                ))}
+              </div>
+            )}
 
             {entry.sets.length > 0 && (
               <ul style={{ margin: 0, paddingLeft: "1.25rem", fontSize: "var(--text-sm)" }}>

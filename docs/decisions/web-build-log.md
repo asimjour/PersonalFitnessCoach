@@ -121,4 +121,19 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Guarantees true browser caching across requests within each hour on both local storage and GCS, satisfies R-A3 without overwriting custom photos on re-login, and makes reverting to the Google photo instantaneous.
 - **Files touched:** `server/internal/storage/store.go`, `server/internal/storage/local.go`, `server/internal/storage/gcs.go`, `server/internal/db/migrations/00011_images_and_actor_photos.sql`, `server/internal/db/queries/actors.sql`, `server/internal/domain/images/service.go`, `server/internal/domain/actors/service.go`, `server/internal/domain/matching/service.go`.
 
+---
+
+## W10 — Exercise images
+
+### D-W10-1: wger matching curation, animated-WebP fallback, `ExerciseRef` enrichment, and `PATCH /v1/exercises/{id}` semantics
+- **Question:** How should low-confidence wger matches and animated `.webp` images from wger be handled, how should exercise images/credits reach session cards, the workout logger, and history without extra browser requests, and what happens to existing credit fields if an admin attaches a custom uploaded image to a shared exercise?
+- **Decision:**
+  1. **Strict CC0 / CC BY / CC BY-SA filter + eye review:** `server/cmd/exerciseimages` filters wger v2 strictly to CC0, CC BY, and CC BY-SA raster images (excluding ODbL and SVG). Out of 60 shared exercises, 6 low-confidence or equipment-mismatched candidates (`Pause Back Squat`, `Hack Squat`, `Trap Bar Deadlift`, `Face Pull`, `Side Plank`, `Assault Bike Intervals`) were explicitly rejected by eye; 8 had no suitable wger match; and 2 (`Sumo Deadlift`, `Overhead Tricep Extension`) pointed to animated WebP files not supported by `golang.org/x/image/webp` and were left on the original SVG pictogram fallback rather than pulling in a C/libwebp dependency or switching sources. The remaining **44** shared exercises were downloaded, composited onto white, resized to ≤ 800 px JPEG (q85), committed under `web/public/exercise-images/<slug>.jpg`, and recorded with all 5 credit fields in `docs/exercise-images/mapping.csv` and `00012_exercise_images.sql`.
+  2. **Original per-`muscle_group` SVG pictograms:** Committed 14 original SVGs under `web/public/exercise-pictograms/` covering all 13 seed `muscle_group` values plus `default.svg`.
+  3. **`Exercise` and `ExerciseRef` enrichment:** Added `image_url`, `image_author`, `image_license`, `image_license_url`, `image_source_url` to `Exercise`, and those same fields plus `muscle_group` to `PlanExercise.exercise` (`ExerciseRef`), so session cards, the workout logger, and history receive resolved URLs and credits directly from the server (W-1, R-EX3).
+  4. **`PATCH /v1/exercises/{id} {image_id}`:** Allowed for the owning coach on coach-owned exercises and for admins on shared or coach-owned exercises (non-owners / coaches on shared exercises receive `403`, R-EX2). Attaching a custom `exercise_image` clears `image_path` and wger credit fields so the hourly-cached signed GET URL for `image_image_id` is served with no stale third-party attribution.
+- **Why:** Keeps licence compliance 100% clean, avoids wrong exercise images in favour of original pictograms, avoids adding C/FFI dependencies, and satisfies thin-client W-1 across every workout screen.
+- **Files touched:** `server/cmd/exerciseimages/main.go`, `docs/exercise-images/mapping.csv`, `web/public/exercise-images/*.jpg`, `web/public/exercise-pictograms/*.svg`, `server/internal/db/migrations/00012_exercise_images.sql`, `server/internal/db/queries/exercises.sql`, `server/internal/db/queries/plans.sql`, `server/internal/domain/exercises/service.go`, `server/internal/domain/plans/service.go`, `server/internal/domain/logging/service.go`, `server/internal/httpapi/handlers_w10.go`, `api/openapi.yaml`, `web/src/components/ExerciseImage.tsx`, `web/src/components/CreditsPage.tsx`.
+
+
 

@@ -862,14 +862,20 @@ type Event struct {
 }
 
 type Exercise struct {
-	ID           pgtype.UUID
-	Name         string
-	Description  string
-	MuscleGroup  string
-	Equipment    string
-	OwnerCoachID pgtype.UUID
-	CreatedAt    pgtype.Timestamptz
-	UpdatedAt    pgtype.Timestamptz
+	ID              pgtype.UUID
+	Name            string
+	Description     string
+	MuscleGroup     string
+	Equipment       string
+	OwnerCoachID    pgtype.UUID
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	ImagePath       string
+	ImageImageID    pgtype.UUID
+	ImageAuthor     string
+	ImageLicense    string
+	ImageLicenseUrl string
+	ImageSourceUrl  string
 }
 
 type Image struct {

@@ -74,14 +74,17 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `POST /v1/invitations/{token}/accept` | clients | → `Link` (R-M3) |
 
 ### Exercises
+`Exercise {id, name, description, muscle_group, equipment, owner_coach_id, image_url, image_author, image_license, image_license_url, image_source_url, created_at}` (R-EX1 to R-EX3).
+
 | Method and path | Who | Body → response |
 |---|---|---|
 | `GET /v1/exercises?q=` | any | shared library plus the caller's own (coaches) → list |
 | `POST /v1/exercises` | coaches | `{name, description?, muscle_group?, equipment?}` → 201 exercise |
+| `PATCH /v1/exercises/{id}` | owner coach (own), admin (shared or own) | `{image_id}` → Exercise (R-EX2) |
 
 ### Sessions
 `Session {id, link_id, position, title, notes, status, visible_from, completed_at, exercises: [PlanExercise], provenance}`;
-`PlanExercise {id, exercise: {id, name}, position, target_sets, target_reps, target_weight_kg, rest_seconds, notes}`.
+`PlanExercise {id, exercise: {id, name, muscle_group, image_url, image_author, image_license, image_license_url, image_source_url}, position, target_sets, target_reps, target_weight_kg, rest_seconds, notes}`.
 
 | Method and path | Who | Body → response |
 |---|---|---|

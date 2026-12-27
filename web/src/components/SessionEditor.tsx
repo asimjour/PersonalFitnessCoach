@@ -4,6 +4,7 @@ import type { CreateSessionRequest, PlanExerciseInput, Session } from "../api/qu
 import { ClientBriefSidePanel } from "./ClientBriefCard";
 import briefStyles from "./ClientBriefCard.module.css";
 import { ErrorView } from "./ErrorView";
+import { ExerciseImage } from "./ExerciseImage";
 import { WeightInput } from "./WeightInput";
 import type { WeightUnit } from "../lib/units";
 import ui from "../styles/ui.module.css";
@@ -295,6 +296,23 @@ export function SessionEditor({
               Pick exercise
             </label>
             <div className={ui.row}>
+              {(() => {
+                const pickedEx = available.find(
+                  (e) => e.id === (selectedExerciseId || available[0]?.id || ""),
+                );
+                return pickedEx ? (
+                  <ExerciseImage
+                    name={pickedEx.name}
+                    muscleGroup={pickedEx.muscle_group}
+                    imageUrl={pickedEx.image_url}
+                    imageAuthor={pickedEx.image_author}
+                    imageLicense={pickedEx.image_license}
+                    imageLicenseUrl={pickedEx.image_license_url}
+                    imageSourceUrl={pickedEx.image_source_url}
+                    size="sm"
+                  />
+                ) : null;
+              })()}
               <select
                 id="sess-ex-picker"
                 className={ui.select}
@@ -322,141 +340,164 @@ export function SessionEditor({
 
         {rows.length > 0 && (
           <div className={ui.stackSm}>
-            {rows.map((row, idx) => (
-              <div key={row.key} className={ui.card}>
-                <div className={ui.rowBetween}>
-                  <strong>
-                    {idx + 1}.{" "}
-                    {available.find((e) => e.id === row.exercise_id)?.name ?? row.exercise_name}
-                  </strong>
-                  <div className={ui.row}>
-                    <button
-                      type="button"
-                      className={ui.secondaryButton}
-                      disabled={idx === 0}
-                      aria-label={`Move exercise ${idx + 1} up`}
-                      onClick={() => moveRow(idx, -1)}
-                    >
-                      Up
-                    </button>
-                    <button
-                      type="button"
-                      className={ui.secondaryButton}
-                      disabled={idx === rows.length - 1}
-                      aria-label={`Move exercise ${idx + 1} down`}
-                      onClick={() => moveRow(idx, 1)}
-                    >
-                      Down
-                    </button>
-                    <button
-                      type="button"
-                      className={ui.dangerButton}
-                      aria-label={`Remove exercise ${idx + 1}`}
-                      onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
-                    >
-                      Remove
-                    </button>
+            {rows.map((row, idx) => {
+              const exMeta =
+                available.find((e) => e.id === row.exercise_id) ??
+                initialSession?.exercises.find((pe) => pe.exercise.id === row.exercise_id)
+                  ?.exercise;
+              const displayName = exMeta?.name ?? row.exercise_name;
+              return (
+                <div key={row.key} className={ui.card}>
+                  <div className={ui.rowBetween}>
+                    <div className={ui.row}>
+                      <ExerciseImage
+                        name={displayName}
+                        muscleGroup={exMeta?.muscle_group}
+                        imageUrl={exMeta?.image_url}
+                        imageAuthor={exMeta?.image_author}
+                        imageLicense={exMeta?.image_license}
+                        imageLicenseUrl={exMeta?.image_license_url}
+                        imageSourceUrl={exMeta?.image_source_url}
+                        size="sm"
+                      />
+                      <strong>
+                        {idx + 1}. {displayName}
+                      </strong>
+                    </div>
+                    <div className={ui.row}>
+                      <button
+                        type="button"
+                        className={ui.secondaryButton}
+                        disabled={idx === 0}
+                        aria-label={`Move exercise ${idx + 1} up`}
+                        onClick={() => moveRow(idx, -1)}
+                      >
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className={ui.secondaryButton}
+                        disabled={idx === rows.length - 1}
+                        aria-label={`Move exercise ${idx + 1} down`}
+                        onClick={() => moveRow(idx, 1)}
+                      >
+                        Down
+                      </button>
+                      <button
+                        type="button"
+                        className={ui.dangerButton}
+                        aria-label={`Remove exercise ${idx + 1}`}
+                        onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                <div className={ui.grid2}>
-                  <div className={ui.field}>
-                    <label className={ui.label} htmlFor={`${row.key}-sets`}>
-                      Target sets
-                    </label>
-                    <input
-                      id={`${row.key}-sets`}
-                      type="number"
-                      min={1}
-                      className={ui.input}
-                      value={row.target_sets}
-                      onChange={(e) =>
+                  <div className={ui.grid2}>
+                    <div className={ui.field}>
+                      <label className={ui.label} htmlFor={`${row.key}-sets`}>
+                        Target sets
+                      </label>
+                      <input
+                        id={`${row.key}-sets`}
+                        type="number"
+                        min={1}
+                        className={ui.input}
+                        value={row.target_sets}
+                        onChange={(e) =>
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.key === row.key
+                                ? { ...r, target_sets: Number.parseInt(e.target.value, 10) || 1 }
+                                : r,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+
+                    <div className={ui.field}>
+                      <label className={ui.label} htmlFor={`${row.key}-reps`}>
+                        Target reps
+                      </label>
+                      <input
+                        id={`${row.key}-reps`}
+                        type="text"
+                        className={ui.input}
+                        value={row.target_reps}
+                        onChange={(e) =>
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.key === row.key ? { ...r, target_reps: e.target.value } : r,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+
+                    <WeightInput
+                      id={`${row.key}-weight`}
+                      label="Target weight"
+                      valueKg={row.target_weight_kg}
+                      unit={unit}
+                      onChangeKg={(nextKg) =>
                         setRows((prev) =>
                           prev.map((r) =>
-                            r.key === row.key
-                              ? { ...r, target_sets: Number.parseInt(e.target.value, 10) || 1 }
-                              : r,
+                            r.key === row.key ? { ...r, target_weight_kg: nextKg } : r,
                           ),
                         )
                       }
                     />
+
+                    <div className={ui.field}>
+                      <label className={ui.label} htmlFor={`${row.key}-rest`}>
+                        Rest (seconds)
+                      </label>
+                      <input
+                        id={`${row.key}-rest`}
+                        type="number"
+                        min={0}
+                        className={ui.input}
+                        value={row.rest_seconds ?? ""}
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.key === row.key
+                                ? {
+                                    ...r,
+                                    rest_seconds: val === "" ? null : Number.parseInt(val, 10),
+                                  }
+                                : r,
+                            ),
+                          );
+                        }}
+                      />
+                    </div>
                   </div>
 
                   <div className={ui.field}>
-                    <label className={ui.label} htmlFor={`${row.key}-reps`}>
-                      Target reps
+                    <label className={ui.label} htmlFor={`${row.key}-notes`}>
+                      Exercise notes
                     </label>
                     <input
-                      id={`${row.key}-reps`}
+                      id={`${row.key}-notes`}
                       type="text"
                       className={ui.input}
-                      value={row.target_reps}
+                      value={row.notes}
                       onChange={(e) =>
                         setRows((prev) =>
                           prev.map((r) =>
-                            r.key === row.key ? { ...r, target_reps: e.target.value } : r,
+                            r.key === row.key ? { ...r, notes: e.target.value } : r,
                           ),
                         )
                       }
                     />
                   </div>
-
-                  <WeightInput
-                    id={`${row.key}-weight`}
-                    label="Target weight"
-                    valueKg={row.target_weight_kg}
-                    unit={unit}
-                    onChangeKg={(nextKg) =>
-                      setRows((prev) =>
-                        prev.map((r) =>
-                          r.key === row.key ? { ...r, target_weight_kg: nextKg } : r,
-                        ),
-                      )
-                    }
-                  />
-
-                  <div className={ui.field}>
-                    <label className={ui.label} htmlFor={`${row.key}-rest`}>
-                      Rest (seconds)
-                    </label>
-                    <input
-                      id={`${row.key}-rest`}
-                      type="number"
-                      min={0}
-                      className={ui.input}
-                      value={row.rest_seconds ?? ""}
-                      onChange={(e) => {
-                        const val = e.target.value.trim();
-                        setRows((prev) =>
-                          prev.map((r) =>
-                            r.key === row.key
-                              ? { ...r, rest_seconds: val === "" ? null : Number.parseInt(val, 10) }
-                              : r,
-                          ),
-                        );
-                      }}
-                    />
-                  </div>
                 </div>
-
-                <div className={ui.field}>
-                  <label className={ui.label} htmlFor={`${row.key}-notes`}>
-                    Exercise notes
-                  </label>
-                  <input
-                    id={`${row.key}-notes`}
-                    type="text"
-                    className={ui.input}
-                    value={row.notes}
-                    onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((r) => (r.key === row.key ? { ...r, notes: e.target.value } : r)),
-                      )
-                    }
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

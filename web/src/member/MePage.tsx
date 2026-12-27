@@ -225,6 +225,22 @@ export function MePage() {
           />
         </section>
       )}
+
+      <section className={ui.card} aria-labelledby="credits-heading">
+        <div className={ui.rowBetween}>
+          <div>
+            <h2 id="credits-heading" className={ui.sectionTitle}>
+              Image credits
+            </h2>
+            <p className={ui.muted} style={{ margin: "var(--space-1) 0 0" }}>
+              Attributions and licences for shared exercise illustrations.
+            </p>
+          </div>
+          <Link to="/app/credits" className={ui.secondaryButton}>
+            View credits
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }
