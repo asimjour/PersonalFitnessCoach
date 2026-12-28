@@ -159,7 +159,21 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
   3. Record every propose/regenerate attempt in a lightweight `ai_proposal_usage (id, coach_id, coach_client_id, created_at)` table (using `clock.Clock`) so discarding or regenerating a proposal cannot bypass the daily per-coach cap (`AI_MAX_DAILY_PROPOSALS_PER_COACH`, default 50), and rate-limit resets cleanly with the controllable/fake clock in tests.
   4. Expose `GET /v1/links/{link_id}/ai-instructions` alongside `PUT /v1/links/{link_id}/ai-instructions` (returning `{text, updated_at, updated_by}`) for the human coach of the link (and admin), returning `403`/`404` to members, AI coaches, assistants, and supervisors; also include `client_ai_planning_consent` on `ClientSummary` and `Link` (for coach-side views only? No — keep `ai_planning_consent` on `Actor` returned in `/v1/me` and coach-visible `Link.client` / `ClientSummary` so the coach UI knows consent status without guessing, while NEVER exposing any `ai_instructions` to members!).
 - **Why:** Preserves schema simplicity with zero risk to queue invariants, makes daily rate limiting tamper-proof and clock-testable, and keeps W12 strictly thin-client (`W-1`).
-- **Files touched:** `server/internal/db/migrations/00013_ai_proposals.sql`, `server/internal/db/queries/*.sql`, `server/internal/domain/plans/*`, `server/internal/domain/actors/*`, `server/internal/domain/matching/*`, `server/internal/domain/events/*`, `server/internal/httpapi/*`, `api/openapi.yaml`.
+- **Files touched:** `server/internal/db/migrations/00013_session_status_proposed.sql`, `server/internal/db/migrations/00014_ai_proposals.sql`, `server/internal/db/queries/*.sql`, `server/internal/domain/plans/*`, `server/internal/domain/actors/*`, `server/internal/domain/matching/*`, `server/internal/domain/events/*`, `server/internal/httpapi/*`, `api/openapi.yaml`.
+
+---
+
+## W12 — AI session proposals: web
+
+### D-W12-1: Placement of client AI instructions, About-you consent step behavior, and proposal event invalidation
+- **Question:** Where on the client page should "AI instructions for this client" live, how should the consent question interact with the 8-step "About you" flow and existing "Finish your profile (n of 8)" card, and what queries should `proposal.*` events invalidate?
+- **Decision:**
+  1. Place `"AI instructions for this client"` directly on the coach client page's Queue tab inside `CoachProposalsSection` (right alongside Proposals, visible only to the human coach of an active link per `R-AI8`/`W-C1`), so coaches can review/update client-specific instructions right where they trigger proposals and inspect `"View what was sent"`.
+  2. Keep the 8 profile intake steps (`missing_fields` computed by the server) unchanged so `"Finish your profile (n of 8)"` stays accurate; after step 8 (`Schedule & preferences`) completes when `me.actor.ai_planning_consent == null`, show the consent question screen (`"Let your coach use AI (Google Gemini) to help draft your sessions from these answers?"` with **Yes** and **No**). If the member leaves via `"Later"` or already finished the 8 steps earlier with `ai_planning_consent == null`, Today shows the same consent card; `/app/me` always provides the toggle.
+  3. Add all four `proposal.*` events (`proposal.created`, `proposal.regenerated`, `proposal.discarded`, `proposal.accepted`) to `EVENT_INVALIDATION_MAP` in `web/src/api/events.ts` so multiple coach tabs stay in sync via polling (`W-E2`).
+- **Why:** Minimizes clicks for coaches, preserves server-computed `missing_fields` (W-1), ensures members are asked once without nagging once answered, and keeps event invalidation 100% exhaustive across `06-events.md` §6.4.
+- **Files touched:** `docs/spec/10-web-app.md`, `web/src/api/events.ts`, `web/src/api/events.test.ts`, `web/src/api/queries/sessions.ts`, `web/src/api/queries/links.ts`, `web/src/coach/CoachProposalsSection.tsx`, `web/src/coach/CoachQueueTab.tsx`, `web/src/coach/CoachClientDetailPage.tsx`, `web/src/coach/CoachProfilePage.tsx`, `web/src/member/MemberAboutMePage.tsx`, `web/src/member/MemberTodayPage.tsx`, `web/src/member/MePage.tsx`, `web/src/coach/W12AIProposals.test.tsx`, `web/e2e/j13-ai-proposals.spec.ts`.
+
 
 
 

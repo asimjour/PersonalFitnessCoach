@@ -20,8 +20,8 @@ function makeEvent(type: string, overrides: Partial<SpotterEvent> = {}): Spotter
 }
 
 describe("EVENT_INVALIDATION_MAP (W-E2)", () => {
-  it("contains all 25 event types from docs/spec/06-events.md §6.4", () => {
-    expect(ALL_EVENT_TYPES).toHaveLength(25);
+  it("contains all 29 event types from docs/spec/06-events.md §6.4", () => {
+    expect(ALL_EVENT_TYPES).toHaveLength(29);
     expect(Object.keys(EVENT_INVALIDATION_MAP).sort()).toEqual([...ALL_EVENT_TYPES].sort());
   });
 
@@ -50,6 +50,12 @@ describe("EVENT_INVALIDATION_MAP (W-E2)", () => {
     expect(queryKeysForEvent(makeEvent("draft.created"))).toContainEqual(["drafts"]);
     expect(queryKeysForEvent(makeEvent("escalation.opened"))).toContainEqual(["escalations"]);
     expect(queryKeysForEvent(makeEvent("escalation.opened"))).toContainEqual(["briefing"]);
+    expect(queryKeysForEvent(makeEvent("proposal.created"))).toContainEqual([
+      "links",
+      linkId,
+      "sessions",
+    ]);
+    expect(queryKeysForEvent(makeEvent("proposal.accepted"))).toContainEqual(["me", "sessions"]);
   });
 
   it("returns empty list for unknown future event types", () => {

@@ -14,6 +14,7 @@ import { Empty } from "../components/Empty";
 import { ErrorView } from "../components/ErrorView";
 import { ProvenanceBadge } from "../components/ProvenanceBadge";
 import { SessionEditor } from "../components/SessionEditor";
+import { CoachProposalsSection } from "./CoachProposalsSection";
 import { formatDateTime } from "../lib/format";
 import { formatWeight, type WeightUnit } from "../lib/units";
 import ui from "../styles/ui.module.css";
@@ -22,9 +23,17 @@ interface CoachQueueTabProps {
   linkId: string;
   unit: WeightUnit;
   timezone: string;
+  canManageProposals?: boolean;
+  clientConsent?: boolean | null;
 }
 
-export function CoachQueueTab({ linkId, unit, timezone }: CoachQueueTabProps) {
+export function CoachQueueTab({
+  linkId,
+  unit,
+  timezone,
+  canManageProposals = false,
+  clientConsent,
+}: CoachQueueTabProps) {
   const sessionsQuery = useLinkSessionsQuery(linkId, "queued");
   const clientsQuery = useClientsQuery();
   const createMutation = useCreateSessionMutation(linkId);
@@ -99,6 +108,34 @@ export function CoachQueueTab({ linkId, unit, timezone }: CoachQueueTabProps) {
 
   return (
     <div className={ui.stack}>
+      {canManageProposals && (
+        <CoachProposalsSection
+          linkId={linkId}
+          unit={unit}
+          timezone={timezone}
+          clientConsent={clientConsent}
+          onEditProposal={(proposal) => {
+            setShowCreate(false);
+            setEditing(proposal);
+          }}
+        />
+      )}
+
+      {editing && editing.status === "proposed" && (
+        <SessionEditor
+          key={editing.id}
+          linkId={linkId}
+          unit={unit}
+          initialSession={editing}
+          isVisibleWarning={false}
+          submitLabel="Save proposal"
+          submitting={updateMutation.isPending}
+          error={updateMutation.error}
+          onSubmit={handleUpdate}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+
       <div className={ui.rowBetween}>
         <h2 className={ui.sectionTitle}>Session queue ({sessions.length})</h2>
         <button
@@ -131,7 +168,7 @@ export function CoachQueueTab({ linkId, unit, timezone }: CoachQueueTabProps) {
         />
       )}
 
-      {editing && (
+      {editing && editing.status !== "proposed" && (
         <SessionEditor
           key={editing.id}
           linkId={linkId}

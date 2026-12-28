@@ -7,7 +7,7 @@ import type { components } from "./schema.d.ts";
 
 export type SpotterEvent = components["schemas"]["Event"];
 
-/** All 25 event types defined in docs/spec/06-events.md §6.4. */
+/** All 29 event types defined in docs/spec/06-events.md §6.4. */
 export const ALL_EVENT_TYPES = [
   "link.started",
   "link.ended",
@@ -34,6 +34,10 @@ export const ALL_EVENT_TYPES = [
   "queue.low",
   "client.inactive",
   "briefing.ready",
+  "proposal.created",
+  "proposal.regenerated",
+  "proposal.discarded",
+  "proposal.accepted",
 ] as const;
 
 export type KnownEventType = (typeof ALL_EVENT_TYPES)[number];
@@ -152,6 +156,27 @@ export const EVENT_INVALIDATION_MAP: Record<KnownEventType, EventKeyMapper> = {
   "queue.low": () => [["briefing"], ["clients"]],
   "client.inactive": () => [["briefing"], ["clients"]],
   "briefing.ready": () => [["briefing"]],
+  "proposal.created": (e) => [linkKey(e.link_id, "sessions")],
+  "proposal.regenerated": (e) => {
+    const keys: QueryKey[] = [linkKey(e.link_id, "sessions")];
+    if (e.subject.id) {
+      keys.push(["sessions", e.subject.id]);
+    }
+    return keys;
+  },
+  "proposal.discarded": (e) => {
+    const keys: QueryKey[] = [linkKey(e.link_id, "sessions")];
+    if (e.subject.id) {
+      keys.push(["sessions", e.subject.id]);
+    }
+    return keys;
+  },
+  "proposal.accepted": (e) => [
+    ["me", "sessions"],
+    linkKey(e.link_id, "sessions"),
+    ["clients"],
+    ["briefing"],
+  ],
 };
 
 export function queryKeysForEvent(event: SpotterEvent): QueryKey[] {

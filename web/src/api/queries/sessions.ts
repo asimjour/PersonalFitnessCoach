@@ -15,9 +15,11 @@ export type SessionLog = components["schemas"]["SessionLog"];
 export type CheckInRequest = components["schemas"]["CheckInRequest"];
 export type CheckIn = components["schemas"]["CheckIn"];
 
+export type SessionStatusFilter = "queued" | "completed" | "skipped" | "proposed";
+
 export const sessionsKeys = {
   mine: ["me", "sessions"] as const,
-  byLink: (linkId: string, status?: "queued" | "completed" | "skipped") =>
+  byLink: (linkId: string, status?: SessionStatusFilter) =>
     status
       ? (["links", linkId, "sessions", status] as const)
       : (["links", linkId, "sessions"] as const),
@@ -37,7 +39,7 @@ export function useMySessionsQuery(enabled = true) {
 
 export function useLinkSessionsQuery(
   linkId: string,
-  status: "queued" | "completed" | "skipped" = "queued",
+  status: SessionStatusFilter = "queued",
   enabled = true,
 ) {
   return useQuery({
@@ -166,6 +168,71 @@ export function useCopySessionMutation() {
     onSuccess: (_, vars) => {
       void qc.invalidateQueries({ queryKey: ["links", vars.targetLinkId, "sessions"] });
       void qc.invalidateQueries({ queryKey: ["clients"] });
+    },
+  });
+}
+
+export function useProposeSessionMutation(linkId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (note?: string): Promise<Session> => {
+      const result = await apiClient.POST("/v1/links/{link_id}/session-proposals", {
+        params: { path: { link_id: linkId } },
+        body: note?.trim() ? { note: note.trim() } : {},
+      });
+      return unwrapApiResponse(result);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["links", linkId, "sessions"] });
+    },
+  });
+}
+
+export function useRegenerateProposalMutation(linkId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      sessionId,
+      note,
+    }: {
+      sessionId: string;
+      note?: string;
+    }): Promise<Session> => {
+      const result = await apiClient.POST("/v1/sessions/{id}/regenerate", {
+        params: { path: { id: sessionId } },
+        body: note?.trim() ? { note: note.trim() } : {},
+      });
+      return unwrapApiResponse(result);
+    },
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: ["links", linkId, "sessions"] });
+      void qc.invalidateQueries({ queryKey: sessionsKeys.detail(vars.sessionId) });
+    },
+  });
+}
+
+export function useAcceptProposalMutation(linkId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      sessionId,
+      position,
+    }: {
+      sessionId: string;
+      position?: number;
+    }): Promise<Session> => {
+      const result = await apiClient.POST("/v1/sessions/{id}/accept", {
+        params: { path: { id: sessionId } },
+        body: position !== undefined ? { position } : {},
+      });
+      return unwrapApiResponse(result);
+    },
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: ["links", linkId, "sessions"] });
+      void qc.invalidateQueries({ queryKey: sessionsKeys.detail(vars.sessionId) });
+      void qc.invalidateQueries({ queryKey: sessionsKeys.mine });
+      void qc.invalidateQueries({ queryKey: ["clients"] });
+      void qc.invalidateQueries({ queryKey: ["briefing"] });
     },
   });
 }

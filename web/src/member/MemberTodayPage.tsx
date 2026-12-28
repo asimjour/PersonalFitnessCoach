@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { useUpdateMeMutation } from "../api/queries/me";
 import { useLinkProfileQuery } from "../api/queries/profile";
 import { useMySessionsQuery } from "../api/queries/sessions";
 import { useServerTimeQuery } from "../api/queries/time";
@@ -19,6 +20,7 @@ export function MemberTodayPage() {
   const sessionsQuery = useMySessionsQuery(hasLink);
   const timeQuery = useServerTimeQuery(hasLink);
   const profileQuery = useLinkProfileQuery(linkId, hasLink);
+  const updateMeMutation = useUpdateMeMutation();
 
   if (!me?.link) {
     return <ChooseCoachPage />;
@@ -51,6 +53,41 @@ export function MemberTodayPage() {
             <Link to="/app/about-me" className={ui.primaryButton}>
               Continue
             </Link>
+          </div>
+        </section>
+      )}
+
+      {profileQuery.data && missingCount === 0 && me.actor.ai_planning_consent == null && (
+        <section className={ui.card} aria-labelledby="today-ai-consent-heading">
+          <h2 id="today-ai-consent-heading" className={ui.sectionTitle}>
+            AI-assisted planning
+          </h2>
+          <p style={{ margin: 0 }}>
+            Let your coach use AI (Google Gemini) to help draft your sessions from these answers?
+          </p>
+          <p className={ui.muted} style={{ margin: 0 }}>
+            You can change this anytime in Me.
+          </p>
+          {updateMeMutation.error ? (
+            <ErrorView error={updateMeMutation.error} title="Could not save preference" />
+          ) : null}
+          <div className={ui.row}>
+            <button
+              type="button"
+              className={ui.primaryButton}
+              disabled={updateMeMutation.isPending}
+              onClick={() => void updateMeMutation.mutateAsync({ ai_planning_consent: true })}
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              className={ui.secondaryButton}
+              disabled={updateMeMutation.isPending}
+              onClick={() => void updateMeMutation.mutateAsync({ ai_planning_consent: false })}
+            >
+              No
+            </button>
           </div>
         </section>
       )}

@@ -27,6 +27,9 @@ export function CoachProfilePage() {
     me?.coach_profile?.accepting_clients ?? true,
   );
   const [maxClients, setMaxClients] = useState(String(me?.coach_profile?.max_clients ?? 20));
+  const [aiInstructions, setAiInstructions] = useState(
+    me?.coach_profile?.ai_instructions || me?.coach_profile?.default_ai_instructions || "",
+  );
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -39,6 +42,9 @@ export function CoachProfilePage() {
         setSpecialtiesText(me.coach_profile.specialties.join(", "));
         setAcceptingClients(me.coach_profile.accepting_clients);
         setMaxClients(String(me.coach_profile.max_clients));
+        setAiInstructions(
+          me.coach_profile.ai_instructions || me.coach_profile.default_ai_instructions || "",
+        );
       }
     }
   }, [me]);
@@ -63,6 +69,7 @@ export function CoachProfilePage() {
         specialties,
         accepting_clients: acceptingClients,
         max_clients: Number.isNaN(parsedMax) ? 20 : parsedMax,
+        ai_instructions: aiInstructions.trim(),
       }),
     ]);
     setSaved(true);
@@ -192,6 +199,36 @@ export function CoachProfilePage() {
             onChange={(e) => setSpecialtiesText(e.target.value)}
             placeholder="e.g. strength, powerlifting, mobility"
           />
+        </div>
+
+        <div className={ui.field}>
+          <div className={ui.rowBetween}>
+            <label className={ui.label} htmlFor="coach-ai-instructions">
+              AI instructions
+            </label>
+            {me?.coach_profile?.default_ai_instructions && (
+              <button
+                type="button"
+                className={ui.secondaryButton}
+                onClick={() => setAiInstructions(me.coach_profile?.default_ai_instructions ?? "")}
+              >
+                Reset to default template
+              </button>
+            )}
+          </div>
+          <textarea
+            id="coach-ai-instructions"
+            className={ui.textarea}
+            rows={6}
+            maxLength={4000}
+            value={aiInstructions}
+            onChange={(e) => setAiInstructions(e.target.value)}
+            placeholder="Standing instructions for AI session proposals across all your clients"
+          />
+          <p className={ui.muted} style={{ margin: 0, fontSize: "var(--text-sm)" }}>
+            Guides AI session proposals for your clients. Prefilled with the default template when
+            empty. Never shown to members.
+          </p>
         </div>
 
         <label className={ui.checkboxLabel}>
