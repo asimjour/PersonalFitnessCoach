@@ -7,7 +7,7 @@ SPOTTER_ADMIN_EMAILS ?= admin@example.com
 TICK_SECRET ?= local-tick-secret
 PUBLIC_URL ?= http://localhost:5173
 
-.PHONY: db-up db-down run sqlc openapi-sync openapi-check test scenarios lint fmt-check check seed web-dev web-check web-e2e
+.PHONY: db-up db-down run sqlc openapi-sync openapi-check test scenarios lint fmt-check check seed ai-smoke web-dev web-check web-e2e
 
 db-up:
 	docker compose up -d --wait
@@ -58,6 +58,9 @@ check: lint test scenarios
 
 seed:
 	cd server && go run ./cmd/spotter seed-demo --api http://localhost:8080
+
+ai-smoke:
+	cd server && go run ./cmd/aismoke
 
 web-dev:
 	cd web && npm run dev

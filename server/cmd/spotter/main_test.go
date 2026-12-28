@@ -286,9 +286,9 @@ func TestSpotterCLI_SeedDemoIdempotent(t *testing.T) {
 
 	actors1 := countActors()
 	saraClients1 := countSaraClients()
-	if actors1 != 10 {
-		// 1 admin + 2 human coaches + 2 agents + 5 clients = 10 actors.
-		t.Fatalf("expected 10 seeded actors, got %d", actors1)
+	if actors1 != 11 {
+		// 1 admin + 2 human coaches + 2 demo agents + 1 platform Spotter AI actor (00014) + 5 clients = 11 actors.
+		t.Fatalf("expected 11 seeded actors, got %d", actors1)
 	}
 	if saraClients1 != 3 {
 		// Sara coaches Maya & Liam and supervises Max (who coaches Elena) = 3 clients visible.

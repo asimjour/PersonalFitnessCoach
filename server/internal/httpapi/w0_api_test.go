@@ -332,4 +332,50 @@ func TestW0_EventsCursorMatchesFeedVisibilityForAllRoles_EV_4_EV_8(t *testing.T)
 		t.Fatalf("expected client and coach cursors to converge on visible message.posted: client=%q coach=%q",
 			c6["client(amir)"], c6["coach(sara)"])
 	}
+
+	// Stage 7 (R-AI11): proposal.* events are coach-side only and excluded from both GET /v1/events
+	// and GET /v1/events/cursor for the client.
+	if resp := api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": true}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("amir grant ai consent: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	propResp := api.DoAs(sara, http.MethodPost, "/v1/links/"+amirLink.ID+"/session-proposals", map[string]any{"note": "Upper body"})
+	if propResp.StatusCode != http.StatusCreated {
+		t.Fatalf("sara create proposal: %d (%s)", propResp.StatusCode, string(propResp.Body))
+	}
+	var prop struct {
+		ID string `json:"id"`
+	}
+	propResp.DecodeJSON(t, &prop)
+
+	c7a := assertAllParity("proposal-created")
+	if c7a["client(amir)"] != c6["client(amir)"] {
+		t.Fatalf("R-AI11: client cursor must not advance on proposal.created: %q -> %q", c6["client(amir)"], c7a["client(amir)"])
+	}
+	if c7a["coach(sara)"] == c6["coach(sara)"] {
+		t.Fatalf("R-AI11: coach cursor must advance on proposal.created")
+	}
+
+	if resp := api.DoAs(sara, http.MethodPost, "/v1/sessions/"+prop.ID+"/regenerate", map[string]any{"note": "Lower body"}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("sara regenerate proposal: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	c7b := assertAllParity("proposal-regenerated")
+	if c7b["client(amir)"] != c6["client(amir)"] {
+		t.Fatalf("R-AI11: client cursor must not advance on proposal.regenerated: %q -> %q", c6["client(amir)"], c7b["client(amir)"])
+	}
+
+	if resp := api.DoAs(sara, http.MethodDelete, "/v1/sessions/"+prop.ID, nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("sara discard proposal: %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+	c7c := assertAllParity("proposal-discarded")
+	if c7c["client(amir)"] != c6["client(amir)"] {
+		t.Fatalf("R-AI11: client cursor must not advance on proposal.discarded: %q -> %q", c6["client(amir)"], c7c["client(amir)"])
+	}
+
+	// Verify Amir's entire feed contains zero proposal.* events.
+	amirFeed := api.Events(amir, "")
+	for _, ev := range amirFeed.Events {
+		if strings.HasPrefix(ev.Type, "proposal.") {
+			t.Fatalf("R-AI11: client feed leaked proposal event %q", ev.Type)
+		}
+	}
 }

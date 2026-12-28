@@ -11,7 +11,7 @@ CREATE TYPE actor_role      AS ENUM ('client', 'coach', 'admin');
 CREATE TYPE unit_pref       AS ENUM ('kg', 'lb');
 CREATE TYPE link_status     AS ENUM ('active', 'ended');
 CREATE TYPE link_source     AS ENUM ('picked', 'assigned', 'invited', 'admin');
-CREATE TYPE session_status  AS ENUM ('queued', 'completed', 'skipped');
+CREATE TYPE session_status  AS ENUM ('queued', 'completed', 'skipped', 'proposed');
 CREATE TYPE video_status    AS ENUM ('pending', 'ready', 'failed', 'deleted');
 CREATE TYPE thread_status   AS ENUM ('open', 'answered', 'closed');
 CREATE TYPE message_kind    AS ENUM ('text', 'video_thread', 'meeting', 'system');
@@ -49,6 +49,7 @@ CREATE TABLE actors (
   firebase_uid   text UNIQUE,                      -- humans only
   unit_pref     unit_pref NOT NULL DEFAULT 'kg',
   timezone      text NOT NULL DEFAULT 'UTC',
+  ai_planning_consent boolean,                      -- NULL = not asked, true = allowed, false = declined (R-AI10)
   last_active_at timestamptz,                      -- updated on client activity (logs, check-ins, messages)
   created_at, updated_at,
   CHECK ((kind = 'human') = (firebase_uid IS NOT NULL)),
@@ -74,6 +75,7 @@ CREATE TABLE coach_profiles (
   accepting_clients boolean NOT NULL DEFAULT true,
   max_clients       integer NOT NULL DEFAULT 30 CHECK (max_clients >= 0),
   supervisor_id     uuid REFERENCES actors(id),   -- required when the coach is an agent (enforced in domain)
+  ai_instructions   text NOT NULL DEFAULT '' CHECK (char_length(ai_instructions) <= 4000),
   created_at, updated_at
 );
 
@@ -94,6 +96,9 @@ CREATE TABLE coach_clients (
   ended_at    timestamptz,
   low_queue_alerted boolean NOT NULL DEFAULT false,
   inactive_alerted_at timestamptz,
+  ai_instructions text NOT NULL DEFAULT '' CHECK (char_length(ai_instructions) <= 4000),
+  ai_instructions_updated_at timestamptz,
+  ai_instructions_updated_by uuid REFERENCES actors(id),
   CHECK (coach_id <> client_id)
 );
 CREATE UNIQUE INDEX coach_clients_one_active ON coach_clients(client_id) WHERE status = 'active';
@@ -145,15 +150,27 @@ CREATE UNIQUE INDEX exercises_coach_name  ON exercises(owner_coach_id, lower(nam
 CREATE TABLE plan_sessions (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   coach_client_id uuid NOT NULL REFERENCES coach_clients(id),
-  position        integer NOT NULL,                  -- order in the queue, ascending
+  position        integer NOT NULL,                  -- order in the queue, ascending (0 when status = 'proposed')
   title           text NOT NULL,
   notes           text NOT NULL DEFAULT '',
   status          session_status NOT NULL DEFAULT 'queued',
   visible_from    timestamptz,                       -- NULL = hidden
   completed_at    timestamptz,                       -- set for completed or skipped
+  ai_rationale    text NOT NULL DEFAULT '',          -- coach-only rationale for AI proposals (R-AI7)
+  ai_model        text NOT NULL DEFAULT '',          -- Vertex AI model ID used (R-AI7)
+  ai_context      jsonb,                             -- exact context payload sent to the model (coach-only, R-AI3)
+  ai_requested_by uuid REFERENCES actors(id),        -- human coach who requested the proposal (R-AI7)
   -- provenance columns (§3.2)
   created_at, updated_at
 );
+
+CREATE TABLE ai_proposal_usage (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  coach_id        uuid NOT NULL REFERENCES actors(id),
+  coach_client_id uuid NOT NULL REFERENCES coach_clients(id),
+  created_at      timestamptz NOT NULL               -- from clock.Clock (R-AI9 daily rate limit)
+);
+CREATE INDEX ai_proposal_usage_coach_day ON ai_proposal_usage (coach_id, created_at);
 
 CREATE TABLE plan_exercises (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),

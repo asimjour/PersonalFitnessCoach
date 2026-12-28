@@ -225,3 +225,36 @@ Build in this order, after the server milestones each one depends on (table belo
 - **J-12** Member sees exercise images in a session and the workout logger and opens the credit lightbox.
 - **J-12b** Coach adds an image to their own exercise and sees it; attempting to change a shared exercise returns 403.
 - Server test verifies every shared exercise with an image has all five credit fields (`image_path`, `image_author`, `image_license`, `image_license_url`, `image_source_url`) populated.
+
+---
+
+## W11. AI session proposals: server
+**Spec & scope**
+- Scope update in `AGENTS.md` §1, `01-product.md`, `02-architecture.md`, `09-infra.md`, `10-web-app.md`, and new `12-ai-proposals.md` (`R-AI1`–`R-AI12`).
+
+**Server**
+- Migrations: `proposed` value on `session_status`, `plan_sessions` AI columns (`ai_rationale`, `ai_model`, `ai_context`, `ai_requested_by`), platform `"Spotter AI"` agent actor, `coach_profiles.ai_instructions`, `coach_clients.ai_instructions` + metadata, `actors.ai_planning_consent`, and `ai_proposal_usage` daily counter table.
+- `server/internal/ai`: `Proposer` interface, `VertexProposer` (`google.golang.org/genai`, `BackendVertexAI`, ADC, `ResponseMIMEType: "application/json"`, `ResponseJsonSchema`, 40 s timeout), deterministic `FakeProposer` (`GEMINI_ENABLED=0`), fixed system prompt & default coach instructions template, strict validator + single retry, golden prompt-building tests, and `make ai-smoke` manual ADC smoke test.
+- Endpoints: `POST /v1/links/{link_id}/session-proposals`, `POST /v1/sessions/{id}/accept`, `POST /v1/sessions/{id}/regenerate`, `GET /v1/links/{link_id}/sessions?status=proposed`, `PATCH /v1/coach/profile {ai_instructions}`, `GET/PUT /v1/links/{link_id}/ai-instructions`, `PATCH /v1/me {ai_planning_consent}`, and `proposal.*` events excluded from client feed & cursor queries.
+- `infra/setup.sh`: enable `aiplatform.googleapis.com` and grant `roles/aiplatform.user` to `spotter-api` (not run locally).
+- `.github/workflows/deploy-dev.yml`: pass `GEMINI_ENABLED`, `GEMINI_MODEL`, `GEMINI_LOCATION` from repository variables when set.
+
+**Done when**
+- API & domain tests for every `R-AI1`–`R-AI12` rule, including: members get 404 on proposals and never see `proposal.*` events or any `ai_instructions`; queue invariants and tick are untouched by proposals; consent enforced (`409`); open-proposal (`409`) and daily rate (`429`) limits enforced; invalid model output retried once then `502 ai_failed`; `ai_context` contains no names/emails/IDs of people; cursor/feed parity test extended for `proposal.%`.
+
+---
+
+## W12. AI session proposals: web
+**Coach view**
+- Queue tab: "Proposals" section above the queue with "Propose a session" (optional note box + progress state), proposal cards (title, 5–8 exercises with images, "AI" badge, rationale, "View what was sent" disclosure showing `ai_context`), and actions: Edit (existing `SessionEditor` with Client brief panel), Regenerate (with note), Add to queue (with one-line queue-visibility help text), and Discard.
+- Client page: "AI instructions for this client" editor showing last updated by and when.
+- Profile screen: "AI instructions" editor prefilled with the server's default template when empty.
+
+**Member view**
+- Consent question at the end of "About you", Today card for members who finished "About you" without answering (`ai_planning_consent === null`), and toggle in Me. Accepted sessions show the existing provenance label.
+
+**Done when**
+- **J-13** Coach writes instructions, proposes, edits one exercise, and adds the proposal to the queue; member sees it only after that, labeled `"Drafted by AI, edited and approved by …"`.
+- **J-13b** Member without consent: coach sees `"This client hasn't allowed AI-assisted planning"`; member turns consent on in Me and coach can propose.
+- **J-13c** Regenerate and Discard; a fourth open proposal is refused (`409`).
+- Component tests for each new screen state (all running with the fake proposer).

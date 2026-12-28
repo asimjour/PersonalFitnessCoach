@@ -13,6 +13,8 @@ var (
 	ErrNotFound        = errors.New("not found")
 	ErrConflict        = errors.New("conflict")
 	ErrExpired         = errors.New("expired")
+	ErrRateLimited     = errors.New("rate limited")
+	ErrAIFailed        = errors.New("ai failed")
 )
 
 // ValidationError returns a field-scoped validation error wrapping ErrValidation.

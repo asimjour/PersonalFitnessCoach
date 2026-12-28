@@ -191,7 +191,7 @@ func (q *Queries) ListBriefingLinksForActor(ctx context.Context, actorID pgtype.
 }
 
 const listHumanCoachesAndSupervisors = `-- name: ListHumanCoachesAndSupervisors :many
-SELECT DISTINCT a.id, a.kind, a.role, a.display_name, a.display_name_custom, a.email, a.photo_url, a.firebase_uid, a.unit_pref, a.timezone, a.last_active_at, a.created_at, a.updated_at, a.last_briefing_date, a.photo_image_id, a.photo_custom
+SELECT DISTINCT a.id, a.kind, a.role, a.display_name, a.display_name_custom, a.email, a.photo_url, a.firebase_uid, a.unit_pref, a.timezone, a.last_active_at, a.created_at, a.updated_at, a.last_briefing_date, a.photo_image_id, a.photo_custom, a.ai_planning_consent
 FROM actors a
 LEFT JOIN coach_profiles cp ON cp.supervisor_id = a.id
 WHERE a.kind = 'human'
@@ -225,6 +225,7 @@ func (q *Queries) ListHumanCoachesAndSupervisors(ctx context.Context) ([]Actor, 
 			&i.LastBriefingDate,
 			&i.PhotoImageID,
 			&i.PhotoCustom,
+			&i.AiPlanningConsent,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +383,7 @@ func (q *Queries) ListPendingDraftsForCoachLinks(ctx context.Context, coachID pg
 }
 
 const listScheduledSessionsReadyToReveal = `-- name: ListScheduledSessionsReadyToReveal :many
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
 FROM plan_sessions
 WHERE status = 'queued'
   AND visible_from IS NOT NULL
@@ -424,6 +425,10 @@ func (q *Queries) ListScheduledSessionsReadyToReveal(ctx context.Context, arg Li
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RevealedNotifiedAt,
+			&i.AiRationale,
+			&i.AiModel,
+			&i.AiContext,
+			&i.AiRequestedBy,
 		); err != nil {
 			return nil, err
 		}

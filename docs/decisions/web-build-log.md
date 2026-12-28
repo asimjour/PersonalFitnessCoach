@@ -135,5 +135,32 @@ Decisions recorded during autonomous implementation of web milestones W1–W6 (p
 - **Why:** Keeps licence compliance 100% clean, avoids wrong exercise images in favour of original pictograms, avoids adding C/FFI dependencies, and satisfies thin-client W-1 across every workout screen.
 - **Files touched:** `server/cmd/exerciseimages/main.go`, `docs/exercise-images/mapping.csv`, `web/public/exercise-images/*.jpg`, `web/public/exercise-pictograms/*.svg`, `server/internal/db/migrations/00012_exercise_images.sql`, `server/internal/db/queries/exercises.sql`, `server/internal/db/queries/plans.sql`, `server/internal/domain/exercises/service.go`, `server/internal/domain/plans/service.go`, `server/internal/domain/logging/service.go`, `server/internal/httpapi/handlers_w10.go`, `api/openapi.yaml`, `web/src/components/ExerciseImage.tsx`, `web/src/components/CreditsPage.tsx`.
 
+---
+
+## W11 — AI session proposals: server
+
+### D-W11-1: Verified Google Vertex AI & Go Gen AI SDK documentation, model/location/IAM choices
+- **Question:** Which Google Gen AI Go SDK configuration, structured output field, stable Vertex AI Flash model ID, location, and IAM role should `server/internal/ai` and `infra/setup.sh` use?
+- **Docs verified (live HTTP 200 checks + `go doc google.golang.org/genai` v1.85.0):**
+  - Go SDK reference: `https://pkg.go.dev/google.golang.org/genai` (`ClientConfig{Backend: genai.BackendVertexAI, Project, Location}` with ADC when `Credentials == nil`; `GenerateContentConfig{SystemInstruction, Temperature, ResponseMIMEType: "application/json", ResponseJsonSchema}`; `UsageMetadata{PromptTokenCount, CandidatesTokenCount, ThoughtsTokenCount, TotalTokenCount}`).
+  - Gemini 2.5 Flash on Vertex AI: `https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/2-5-flash` (redirects to `https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash`) — confirms `gemini-2.5-flash` is GA and supported on the `global` endpoint as well as regional endpoints (`us-central1`, etc.).
+  - Vertex AI locations / global endpoint: `https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations` (redirects to `https://docs.cloud.google.com/gemini/platform/resources/locations`).
+  - Controlled JSON output: `https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/control-generated-output` (redirects to `https://docs.cloud.google.com/gemini/platform/models/capabilities/control-generated-output`).
+  - Vertex AI IAM access control: `https://cloud.google.com/vertex-ai/docs/general/access-control` (redirects to `https://docs.cloud.google.com/gemini/platform/machine-learning/general/access-control`) — `roles/aiplatform.user` (Vertex AI User) + `aiplatform.googleapis.com`.
+- **Decision:** Default `GEMINI_MODEL=gemini-2.5-flash`, `GEMINI_LOCATION=global`, `Temperature=0.3`, `ResponseMIMEType="application/json"`, `ResponseJsonSchema` (JSON Schema map with `minItems: 5`, `maxItems: 8`, numeric bounds, nullable `target_weight_kg`), 40-second per-attempt timeout inside a 55-second route timeout, and `roles/aiplatform.user` + `aiplatform.googleapis.com` in `infra/setup.sh`.
+- **Why:** Matches official GA Vertex AI Flash support, avoids single-region capacity 429s via `global`, uses zero API keys (service-account ADC only), and keeps the whole request safely below Firebase Hosting's 60-second rewrite timeout.
+- **Files touched:** `AGENTS.md`, `docs/spec/01-product.md`, `docs/spec/02-architecture.md`, `docs/spec/09-infra.md`, `docs/spec/10-web-app.md`, `docs/spec/12-ai-proposals.md`, `infra/setup.sh`, `.github/workflows/deploy-dev.yml`, `server/internal/ai/*`.
+
+### D-W11-2: Proposal storage (`position = 0`), platform `"Spotter AI"` actor UUID, daily usage counter table, and `GET /v1/links/{link_id}/ai-instructions`
+- **Question:** How should `proposed` sessions coexist with `plan_sessions.position NOT NULL`, how is `"Spotter AI"` identified reliably, how is the daily 50-call per-coach limit tracked accurately (including regenerations and discarded proposals), and how does the coach UI read client AI instructions?
+- **Decision:**
+  1. Keep `plan_sessions.position` `NOT NULL` and store `position = 0` for `status = 'proposed'` rows (queued sessions always have `position >= 1`), filtering every queue query (`ListQueuedSessionsByLink`, tick, briefing) on `status = 'queued'` so proposals are completely invisible to R-Q1..R-Q10.
+  2. Seed the platform agent actor `"Spotter AI"` (`kind = 'agent'`, `role = 'none'`, fixed deterministic UUID `00000000-0000-4000-8000-00000000a101`) in migration `00013_ai_proposals.sql`. `DELETE /v1/sessions/{id}` on a `proposed` session deletes the row (cascade-deleting `plan_exercises` and clearing `ai_context`) and emits `proposal.discarded` (no `session.deleted`).
+  3. Record every propose/regenerate attempt in a lightweight `ai_proposal_usage (id, coach_id, coach_client_id, created_at)` table (using `clock.Clock`) so discarding or regenerating a proposal cannot bypass the daily per-coach cap (`AI_MAX_DAILY_PROPOSALS_PER_COACH`, default 50), and rate-limit resets cleanly with the controllable/fake clock in tests.
+  4. Expose `GET /v1/links/{link_id}/ai-instructions` alongside `PUT /v1/links/{link_id}/ai-instructions` (returning `{text, updated_at, updated_by}`) for the human coach of the link (and admin), returning `403`/`404` to members, AI coaches, assistants, and supervisors; also include `client_ai_planning_consent` on `ClientSummary` and `Link` (for coach-side views only? No — keep `ai_planning_consent` on `Actor` returned in `/v1/me` and coach-visible `Link.client` / `ClientSummary` so the coach UI knows consent status without guessing, while NEVER exposing any `ai_instructions` to members!).
+- **Why:** Preserves schema simplicity with zero risk to queue invariants, makes daily rate limiting tamper-proof and clock-testable, and keeps W12 strictly thin-client (`W-1`).
+- **Files touched:** `server/internal/db/migrations/00013_ai_proposals.sql`, `server/internal/db/queries/*.sql`, `server/internal/domain/plans/*`, `server/internal/domain/actors/*`, `server/internal/domain/matching/*`, `server/internal/domain/events/*`, `server/internal/httpapi/*`, `api/openapi.yaml`.
+
+
 
 

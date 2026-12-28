@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/access"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
@@ -25,26 +27,50 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
-// Service implements session queue and plan management rules (R-Q1 to R-Q11).
+// Service implements session queue, plan management, and AI proposal rules (R-Q1 to R-Q11, R-AI1 to R-AI12).
 type Service struct {
-	pool       *pgxpool.Pool
-	clock      clock.Clock
-	dispatcher *events.Dispatcher
-	store      storage.Store
+	pool                      *pgxpool.Pool
+	clock                     clock.Clock
+	dispatcher                *events.Dispatcher
+	store                     storage.Store
+	proposer                  ai.Proposer
+	logger                    *slog.Logger
+	maxOpenProposals          int32
+	maxDailyProposalsPerCoach int32
 }
 
 // NewService constructs a plans domain service.
 func NewService(pool *pgxpool.Pool, clk clock.Clock, dispatcher *events.Dispatcher) *Service {
 	return &Service{
-		pool:       pool,
-		clock:      clk,
-		dispatcher: dispatcher,
+		pool:                      pool,
+		clock:                     clk,
+		dispatcher:                dispatcher,
+		proposer:                  ai.NewFakeProposer(),
+		logger:                    slog.Default(),
+		maxOpenProposals:          3,
+		maxDailyProposalsPerCoach: 50,
 	}
 }
 
 // SetStore attaches object storage for signing custom exercise image URLs (R-EX3).
 func (s *Service) SetStore(store storage.Store) {
 	s.store = store
+}
+
+// SetAI configures the AI session proposer, operational logger, and rate limits (R-AI2, R-AI9, R-AI12).
+func (s *Service) SetAI(proposer ai.Proposer, logger *slog.Logger, maxOpen, maxDaily int) {
+	if proposer != nil {
+		s.proposer = proposer
+	}
+	if logger != nil {
+		s.logger = logger
+	}
+	if maxOpen > 0 {
+		s.maxOpenProposals = int32(maxOpen)
+	}
+	if maxDaily > 0 {
+		s.maxDailyProposalsPerCoach = int32(maxDaily)
+	}
 }
 
 // ExerciseRef is the embedded exercise reference in a PlanExerciseView (R-EX3).
@@ -73,17 +99,21 @@ type PlanExerciseView struct {
 
 // SessionView represents a planned workout session with exercises and provenance.
 type SessionView struct {
-	ID          string                `json:"id"`
-	LinkID      string                `json:"link_id"`
-	Position    int32                 `json:"position"`
-	Title       string                `json:"title"`
-	Notes       string                `json:"notes"`
-	Status      string                `json:"status"`
-	VisibleFrom *time.Time            `json:"visible_from"`
-	Visibility  *string               `json:"visibility,omitempty"`
-	CompletedAt *time.Time            `json:"completed_at"`
-	Exercises   []PlanExerciseView    `json:"exercises"`
-	Provenance  provenance.Provenance `json:"provenance"`
+	ID            string                `json:"id"`
+	LinkID        string                `json:"link_id"`
+	Position      int32                 `json:"position"`
+	Title         string                `json:"title"`
+	Notes         string                `json:"notes"`
+	Status        string                `json:"status"`
+	VisibleFrom   *time.Time            `json:"visible_from"`
+	Visibility    *string               `json:"visibility,omitempty"`
+	CompletedAt   *time.Time            `json:"completed_at"`
+	Exercises     []PlanExerciseView    `json:"exercises"`
+	Provenance    provenance.Provenance `json:"provenance"`
+	AIRationale   string                `json:"ai_rationale,omitempty"`
+	AIModel       string                `json:"ai_model,omitempty"`
+	AIContext     json.RawMessage       `json:"ai_context,omitempty"`
+	AIRequestedBy *string               `json:"ai_requested_by,omitempty"`
 }
 
 // MySessionsView is the response for GET /v1/me/sessions (R-Q9).
@@ -192,18 +222,29 @@ func (s *Service) ListLinkSessions(ctx context.Context, caller db.Actor, linkIDS
 	if err != nil {
 		return SessionListView{}, err
 	}
-	// R-X4: clients must use GET /v1/me/sessions and never see hidden sessions.
-	if res.Relation == access.RelationClient {
-		return SessionListView{}, fmt.Errorf("%w: clients cannot view hidden sessions", domain.ErrForbidden)
-	}
-
 	var statusParam db.NullSessionStatus
-	if trimmed := strings.TrimSpace(statusFilter); trimmed != "" {
-		switch db.SessionStatus(trimmed) {
-		case db.SessionStatusQueued, db.SessionStatusCompleted, db.SessionStatusSkipped:
-			statusParam = db.NullSessionStatus{SessionStatus: db.SessionStatus(trimmed), Valid: true}
-		default:
-			return SessionListView{}, domain.ValidationError("status", "must be queued, completed, or skipped")
+	trimmedStatus := strings.TrimSpace(statusFilter)
+	if trimmedStatus == string(db.SessionStatusProposed) {
+		// R-AI8: members get 404 for anything proposed; only the human coach (or admin) may list proposals.
+		if res.Relation == access.RelationClient {
+			return SessionListView{}, domain.ErrNotFound
+		}
+		if res.Relation != access.RelationAdmin && (res.Relation != access.RelationCoach || caller.Kind != db.ActorKindHuman) {
+			return SessionListView{}, fmt.Errorf("%w: only the human coach can list session proposals", domain.ErrForbidden)
+		}
+		statusParam = db.NullSessionStatus{SessionStatus: db.SessionStatusProposed, Valid: true}
+	} else {
+		// R-X4: clients must use GET /v1/me/sessions and never see hidden sessions.
+		if res.Relation == access.RelationClient {
+			return SessionListView{}, fmt.Errorf("%w: clients cannot view hidden sessions", domain.ErrForbidden)
+		}
+		if trimmedStatus != "" {
+			switch db.SessionStatus(trimmedStatus) {
+			case db.SessionStatusQueued, db.SessionStatusCompleted, db.SessionStatusSkipped:
+				statusParam = db.NullSessionStatus{SessionStatus: db.SessionStatus(trimmedStatus), Valid: true}
+			default:
+				return SessionListView{}, domain.ValidationError("status", "must be queued, completed, skipped, or proposed")
+			}
 		}
 	}
 
@@ -426,6 +467,15 @@ func (s *Service) GetSession(ctx context.Context, caller db.Actor, sessionIDStr 
 	}
 
 	now := s.clock.Now().UTC()
+	// R-AI8: proposed sessions are invisible (404) to clients and forbidden (403) to AI coaches, assistants, and supervisors.
+	if row.Status == db.SessionStatusProposed {
+		if res.Relation == access.RelationClient {
+			return SessionView{}, domain.ErrNotFound
+		}
+		if res.Relation != access.RelationAdmin && (res.Relation != access.RelationCoach || caller.Kind != db.ActorKindHuman) {
+			return SessionView{}, fmt.Errorf("%w: only the human coach can view proposals", domain.ErrForbidden)
+		}
+	}
 	// R-X4 & R-Q5: clients never see hidden or scheduled queued sessions.
 	if res.Relation == access.RelationClient && row.Status == db.SessionStatusQueued {
 		if ClassifyVisibility(db.TimePtr(row.VisibleFrom), now) != VisibilityVisible {
@@ -466,6 +516,17 @@ func (s *Service) UpdateSession(ctx context.Context, caller db.Actor, sessionIDS
 			}
 			return fmt.Errorf("load session: %w", txErr)
 		}
+		// R-AI7 / R-AI8: proposed sessions can only be edited by the human coach of an active link;
+		// members get 404, author stays Spotter AI, edited_before_approval becomes true, and no session.* event is emitted.
+		if row.Status == db.SessionStatusProposed {
+			view, txErr := s.updateProposedSessionTx(ctx, q, caller, row, in, parsedExs, now)
+			if txErr != nil {
+				return txErr
+			}
+			updatedView = view
+			return nil
+		}
+
 		res, txErr := access.Check(ctx, q, caller, row.CoachClientID, access.ActionWriteSession)
 		if txErr != nil {
 			return txErr
@@ -703,6 +764,17 @@ func (s *Service) DeleteSession(ctx context.Context, caller db.Actor, sessionIDS
 			}
 			return fmt.Errorf("load session: %w", txErr)
 		}
+		// R-AI7 / R-AI8 / R-AI11: discarding a proposal deletes the row (including ai_context),
+		// emits proposal.discarded (never session.deleted), and never touches the queue.
+		if row.Status == db.SessionStatusProposed {
+			evs, txErr := s.discardProposedSessionTx(ctx, q, caller, row)
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, evs...)
+			return nil
+		}
+
 		if _, txErr := access.Check(ctx, q, caller, row.CoachClientID, access.ActionDeleteReorderSession); txErr != nil {
 			return txErr
 		}
@@ -832,6 +904,12 @@ func (s *Service) CopySession(ctx context.Context, caller db.Actor, sessionIDStr
 	srcRes, err := access.Check(ctx, q, caller, src.CoachClientID, access.ActionReadLink)
 	if err != nil {
 		return SessionView{}, err
+	}
+	if src.Status == db.SessionStatusProposed {
+		if srcRes.Relation == access.RelationClient {
+			return SessionView{}, domain.ErrNotFound
+		}
+		return SessionView{}, fmt.Errorf("%w: cannot copy a proposed session", domain.ErrConflict)
 	}
 	if srcRes.Relation == access.RelationClient || srcRes.Relation == access.RelationAssistant {
 		return SessionView{}, fmt.Errorf("%w: caller cannot copy sessions", domain.ErrForbidden)
@@ -999,7 +1077,7 @@ func HydrateSessionsWithStore(ctx context.Context, q *db.Queries, store storage.
 			visPtr = &v
 		}
 
-		out = append(out, SessionView{
+		view := SessionView{
 			ID:          sid,
 			LinkID:      db.UUIDString(r.CoachClientID),
 			Position:    r.Position,
@@ -1011,7 +1089,20 @@ func HydrateSessionsWithStore(ctx context.Context, q *db.Queries, store storage.
 			CompletedAt: db.TimePtr(r.CompletedAt),
 			Exercises:   exs,
 			Provenance:  prov,
-		})
+		}
+		// R-AI4: AI proposal internals (rationale, model, context, requested_by) are coach-side only.
+		if includeVisibility {
+			view.AIRationale = r.AiRationale
+			view.AIModel = r.AiModel
+			if len(r.AiContext) > 0 {
+				view.AIContext = json.RawMessage(r.AiContext)
+			}
+			if r.AiRequestedBy.Valid {
+				reqBy := db.UUIDString(r.AiRequestedBy)
+				view.AIRequestedBy = &reqBy
+			}
+		}
+		out = append(out, view)
 	}
 	return out, nil
 }

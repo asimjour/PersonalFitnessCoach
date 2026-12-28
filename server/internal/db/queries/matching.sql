@@ -16,6 +16,7 @@ SET bio               = COALESCE(sqlc.narg('bio'), bio),
     specialties       = COALESCE(sqlc.narg('specialties'), specialties),
     accepting_clients = COALESCE(sqlc.narg('accepting_clients'), accepting_clients),
     max_clients       = COALESCE(sqlc.narg('max_clients'), max_clients),
+    ai_instructions   = COALESCE(sqlc.narg('ai_instructions'), ai_instructions),
     updated_at        = $2
 WHERE actor_id = $1
 RETURNING *;
@@ -137,6 +138,26 @@ SELECT * FROM coach_clients WHERE client_id = $1 AND status = 'active';
 -- name: GetLinkByID :one
 SELECT * FROM coach_clients WHERE id = $1;
 
+-- name: GetLinkAIInstructions :one
+SELECT
+  cc.id,
+  cc.ai_instructions,
+  cc.ai_instructions_updated_at,
+  cc.ai_instructions_updated_by,
+  COALESCE(u.display_name, '')::text AS updated_by_name
+FROM coach_clients cc
+LEFT JOIN actors u ON u.id = cc.ai_instructions_updated_by
+WHERE cc.id = $1;
+
+-- name: UpdateLinkAIInstructions :one
+UPDATE coach_clients
+SET ai_instructions            = $2,
+    ai_instructions_updated_at = $3,
+    ai_instructions_updated_by = $4,
+    updated_at                 = $3
+WHERE id = $1
+RETURNING *;
+
 -- name: EndActiveLinkForClient :one
 UPDATE coach_clients
 SET status     = 'ended',
@@ -164,6 +185,7 @@ SELECT
   c.photo_custom AS client_photo_custom,
   c.unit_pref AS client_unit_pref,
   c.timezone AS client_timezone,
+  c.ai_planning_consent AS client_ai_planning_consent,
   c.last_active_at AS client_last_active_at,
   c.created_at AS client_created_at,
   co.id AS coach_id,

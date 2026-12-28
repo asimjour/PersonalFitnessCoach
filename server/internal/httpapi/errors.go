@@ -25,6 +25,7 @@ const (
 	CodeExpired         = "expired"
 	CodeTooLarge        = "too_large"
 	CodeRateLimited     = "rate_limited"
+	CodeAIFailed        = "ai_failed"
 	CodeInternal        = "internal"
 )
 
@@ -76,6 +77,10 @@ func WriteDomainError(w http.ResponseWriter, r *http.Request, logger *slog.Logge
 		WriteError(w, http.StatusConflict, CodeConflict, cleanErrMsg(err, domain.ErrConflict))
 	case errors.Is(err, domain.ErrExpired):
 		WriteError(w, http.StatusGone, CodeExpired, cleanErrMsg(err, domain.ErrExpired))
+	case errors.Is(err, domain.ErrRateLimited):
+		WriteError(w, http.StatusTooManyRequests, CodeRateLimited, cleanErrMsg(err, domain.ErrRateLimited))
+	case errors.Is(err, domain.ErrAIFailed):
+		WriteError(w, http.StatusBadGateway, CodeAIFailed, cleanErrMsg(err, domain.ErrAIFailed))
 	default:
 		logger.Error("unhandled domain error",
 			"request_id", middleware.GetReqID(r.Context()),

@@ -71,4 +71,4 @@ At launch: about 10 coaches. The server is built first, then one web app with a 
 3. Uses the command-line client and demo data to exercise the whole system.
 
 ## Non-goals for this phase
-See `AGENTS.md` section 1. In short: no app other than the web app in `web/`, no AI logic, no payments, no whole-session video splitting.
+See `AGENTS.md` section 1. In short: no app other than the web app in `web/`, no server-side AI beyond coach-reviewed session proposals (`12-ai-proposals.md`), no payments, no whole-session video splitting.

@@ -13,7 +13,7 @@ Read this file fully before every task. The detailed specification lives in `doc
 ### Do NOT build (out of scope until the owner says otherwise)
 - **No other client apps.** No Android or iOS app, and no UI outside `web/` (no server-rendered HTML or templates in the Go server).
 - In the web app: no offline outbox, no service worker, no background upload, no browser push notifications (see `docs/spec/10-web-app.md` §10.2).
-- **No AI agents and no AI logic.** Do not add LLM SDKs (Gemini, OpenAI, Anthropic, Vertex AI or similar), prompts, embeddings or model calls. The server only provides the *infrastructure* that external AI agents will use later: agent accounts with API keys, the event feed, drafts and approvals, escalations and provenance. The only "agent" you write is the scripted **stub agent** used in tests (see `docs/spec/07-testing.md`), which follows fixed rules and calls no model.
+- **AI in the server is limited to session proposals (`docs/spec/12-ai-proposals.md`).** Only `server/internal/ai` may import an LLM SDK, and only the Google Gen AI SDK for Go (`google.golang.org/genai`) calling Gemini on Vertex AI with the service account's credentials. No API keys, no other providers, no embeddings, no chat or agents inside the server. AI output is never shown to a member until a human coach has reviewed it and added it to the queue. External agents (API keys, event feed, drafts) stay as they are.
 - No payments, subscriptions or billing.
 - No automatic splitting of whole-session videos into clips (planned for later).
 - No WebSockets or real-time push to apps. Apps poll the event feed; push notifications go through Firebase Cloud Messaging.
@@ -112,3 +112,4 @@ Makefile                   common commands
 | `docs/spec/09-infra.md` | Deployment, Google Cloud, CI |
 | `docs/spec/10-web-app.md` | Anything in `web/` |
 | `docs/spec/11-web-milestones.md` | Planning web work; what to build next and when it is done |
+| `docs/spec/12-ai-proposals.md` | AI session proposals (`server/internal/ai`, consent, instructions, lifecycle, limits) |

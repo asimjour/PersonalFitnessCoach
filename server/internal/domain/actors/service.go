@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
@@ -43,26 +44,29 @@ func (s *Service) SetStore(store storage.Store) {
 
 // ActorView is the public representation of an actor.
 type ActorView struct {
-	ID           string     `json:"id"`
-	Kind         string     `json:"kind"`
-	Role         string     `json:"role"`
-	DisplayName  string     `json:"display_name"`
-	Email        string     `json:"email"`
-	PhotoURL     string     `json:"photo_url"`
-	UnitPref     string     `json:"unit_pref"`
-	Timezone     string     `json:"timezone"`
-	LastActiveAt *time.Time `json:"last_active_at"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID                string     `json:"id"`
+	Kind              string     `json:"kind"`
+	Role              string     `json:"role"`
+	DisplayName       string     `json:"display_name"`
+	Email             string     `json:"email"`
+	PhotoURL          string     `json:"photo_url"`
+	UnitPref          string     `json:"unit_pref"`
+	Timezone          string     `json:"timezone"`
+	AIPlanningConsent *bool      `json:"ai_planning_consent"`
+	LastActiveAt      *time.Time `json:"last_active_at"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
-// CoachProfileView is the public representation of a coach profile.
+// CoachProfileView is the coach-facing representation of a coach profile (never returned to members, R-AI4).
 type CoachProfileView struct {
-	ActorID          string   `json:"actor_id"`
-	Bio              string   `json:"bio"`
-	Specialties      []string `json:"specialties"`
-	AcceptingClients bool     `json:"accepting_clients"`
-	MaxClients       int32    `json:"max_clients"`
-	SupervisorID     *string  `json:"supervisor_id"`
+	ActorID               string   `json:"actor_id"`
+	Bio                   string   `json:"bio"`
+	Specialties           []string `json:"specialties"`
+	AcceptingClients      bool     `json:"accepting_clients"`
+	MaxClients            int32    `json:"max_clients"`
+	SupervisorID          *string  `json:"supervisor_id"`
+	AIInstructions        string   `json:"ai_instructions"`
+	DefaultAIInstructions string   `json:"default_ai_instructions"`
 }
 
 // LinkView represents a coaching link with hydrated coach and client actors.
@@ -98,9 +102,10 @@ type CreatedAgent struct {
 
 // PatchMeInput holds optional fields editable by a human actor on PATCH /v1/me.
 type PatchMeInput struct {
-	DisplayName *string
-	UnitPref    *string
-	Timezone    *string
+	DisplayName       *string
+	UnitPref          *string
+	Timezone          *string
+	AIPlanningConsent *bool
 }
 
 // CreateAgentInput holds parameters for POST /v1/admin/agents.
@@ -144,16 +149,17 @@ func ToActorView(a db.Actor) ActorView {
 // to hourly-cached signed GET URLs when store is provided (R-IM4).
 func ToActorViewWithStore(ctx context.Context, store storage.Store, clk clock.Clock, a db.Actor) ActorView {
 	return ActorView{
-		ID:           db.UUIDString(a.ID),
-		Kind:         string(a.Kind),
-		Role:         string(a.Role),
-		DisplayName:  a.DisplayName,
-		Email:        a.Email,
-		PhotoURL:     images.ResolveActorPhotoURL(ctx, store, clk, a.PhotoImageID, a.PhotoCustom, a.PhotoUrl),
-		UnitPref:     string(a.UnitPref),
-		Timezone:     a.Timezone,
-		LastActiveAt: db.TimePtr(a.LastActiveAt),
-		CreatedAt:    a.CreatedAt.Time.UTC(),
+		ID:                db.UUIDString(a.ID),
+		Kind:              string(a.Kind),
+		Role:              string(a.Role),
+		DisplayName:       a.DisplayName,
+		Email:             a.Email,
+		PhotoURL:          images.ResolveActorPhotoURL(ctx, store, clk, a.PhotoImageID, a.PhotoCustom, a.PhotoUrl),
+		UnitPref:          string(a.UnitPref),
+		Timezone:          a.Timezone,
+		AIPlanningConsent: db.BoolPtr(a.AiPlanningConsent),
+		LastActiveAt:      db.TimePtr(a.LastActiveAt),
+		CreatedAt:         a.CreatedAt.Time.UTC(),
 	}
 }
 
@@ -173,12 +179,14 @@ func ToCoachProfileView(cp db.CoachProfile) CoachProfileView {
 		specs = []string{}
 	}
 	return CoachProfileView{
-		ActorID:          db.UUIDString(cp.ActorID),
-		Bio:              cp.Bio,
-		Specialties:      specs,
-		AcceptingClients: cp.AcceptingClients,
-		MaxClients:       cp.MaxClients,
-		SupervisorID:     supID,
+		ActorID:               db.UUIDString(cp.ActorID),
+		Bio:                   cp.Bio,
+		Specialties:           specs,
+		AcceptingClients:      cp.AcceptingClients,
+		MaxClients:            cp.MaxClients,
+		SupervisorID:          supID,
+		AIInstructions:        cp.AiInstructions,
+		DefaultAIInstructions: ai.DefaultCoachInstructions,
 	}
 }
 
@@ -262,6 +270,10 @@ func (s *Service) PatchMe(ctx context.Context, caller db.Actor, in PatchMeInput)
 			return MeView{}, domain.ValidationError("timezone", "invalid IANA timezone")
 		}
 		params.Timezone = pgtype.Text{String: tz, Valid: true}
+	}
+
+	if in.AIPlanningConsent != nil {
+		params.AiPlanningConsent = db.NullableBool(in.AIPlanningConsent)
 	}
 
 	updated, err := db.New(s.pool).UpdateActorMe(ctx, params)

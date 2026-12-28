@@ -11,6 +11,90 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acceptProposedSession = `-- name: AcceptProposedSession :one
+UPDATE plan_sessions
+SET status      = 'queued',
+    position    = $2,
+    approved_by = $3,
+    updated_at  = $4
+WHERE id = $1 AND status = 'proposed'
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
+`
+
+type AcceptProposedSessionParams struct {
+	ID         pgtype.UUID
+	Position   int32
+	ApprovedBy pgtype.UUID
+	UpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) AcceptProposedSession(ctx context.Context, arg AcceptProposedSessionParams) (PlanSession, error) {
+	row := q.db.QueryRow(ctx, acceptProposedSession,
+		arg.ID,
+		arg.Position,
+		arg.ApprovedBy,
+		arg.UpdatedAt,
+	)
+	var i PlanSession
+	err := row.Scan(
+		&i.ID,
+		&i.CoachClientID,
+		&i.Position,
+		&i.Title,
+		&i.Notes,
+		&i.Status,
+		&i.VisibleFrom,
+		&i.CompletedAt,
+		&i.AuthorID,
+		&i.AuthorKind,
+		&i.DraftID,
+		&i.ApprovedBy,
+		&i.EditedBeforeApproval,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
+	)
+	return i, err
+}
+
+const countCoachDailyProposalUsage = `-- name: CountCoachDailyProposalUsage :one
+SELECT COUNT(*)::int4
+FROM ai_proposal_usage
+WHERE coach_id = $1
+  AND created_at >= $2
+  AND created_at < $3
+`
+
+type CountCoachDailyProposalUsageParams struct {
+	CoachID     pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
+	CreatedAt_2 pgtype.Timestamptz
+}
+
+func (q *Queries) CountCoachDailyProposalUsage(ctx context.Context, arg CountCoachDailyProposalUsageParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countCoachDailyProposalUsage, arg.CoachID, arg.CreatedAt, arg.CreatedAt_2)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countOpenProposalsByLink = `-- name: CountOpenProposalsByLink :one
+SELECT COUNT(*)::int4
+FROM plan_sessions
+WHERE coach_client_id = $1 AND status = 'proposed'
+`
+
+func (q *Queries) CountOpenProposalsByLink(ctx context.Context, coachClientID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countOpenProposalsByLink, coachClientID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createPlanSession = `-- name: CreatePlanSession :one
 INSERT INTO plan_sessions (
   coach_client_id,
@@ -28,7 +112,7 @@ INSERT INTO plan_sessions (
   updated_at
 )
 VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8, $9, $10, $11, $11)
-RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
 `
 
 type CreatePlanSessionParams struct {
@@ -77,6 +161,84 @@ func (q *Queries) CreatePlanSession(ctx context.Context, arg CreatePlanSessionPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
+	)
+	return i, err
+}
+
+const createProposedSession = `-- name: CreateProposedSession :one
+INSERT INTO plan_sessions (
+  coach_client_id,
+  position,
+  title,
+  notes,
+  status,
+  visible_from,
+  author_id,
+  author_kind,
+  draft_id,
+  approved_by,
+  edited_before_approval,
+  ai_rationale,
+  ai_model,
+  ai_context,
+  ai_requested_by,
+  created_at,
+  updated_at
+)
+VALUES ($1, 0, $2, $3, 'proposed', NULL, $4, 'agent', NULL, NULL, false, $5, $6, $7, $8, $9, $9)
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
+`
+
+type CreateProposedSessionParams struct {
+	CoachClientID pgtype.UUID
+	Title         string
+	Notes         string
+	AuthorID      pgtype.UUID
+	AiRationale   string
+	AiModel       string
+	AiContext     []byte
+	AiRequestedBy pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) CreateProposedSession(ctx context.Context, arg CreateProposedSessionParams) (PlanSession, error) {
+	row := q.db.QueryRow(ctx, createProposedSession,
+		arg.CoachClientID,
+		arg.Title,
+		arg.Notes,
+		arg.AuthorID,
+		arg.AiRationale,
+		arg.AiModel,
+		arg.AiContext,
+		arg.AiRequestedBy,
+		arg.CreatedAt,
+	)
+	var i PlanSession
+	err := row.Scan(
+		&i.ID,
+		&i.CoachClientID,
+		&i.Position,
+		&i.Title,
+		&i.Notes,
+		&i.Status,
+		&i.VisibleFrom,
+		&i.CompletedAt,
+		&i.AuthorID,
+		&i.AuthorKind,
+		&i.DraftID,
+		&i.ApprovedBy,
+		&i.EditedBeforeApproval,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
 	)
 	return i, err
 }
@@ -100,7 +262,7 @@ func (q *Queries) DeletePlanSession(ctx context.Context, id pgtype.UUID) error {
 }
 
 const getPlanSessionByID = `-- name: GetPlanSessionByID :one
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at FROM plan_sessions WHERE id = $1
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by FROM plan_sessions WHERE id = $1
 `
 
 func (q *Queries) GetPlanSessionByID(ctx context.Context, id pgtype.UUID) (PlanSession, error) {
@@ -123,8 +285,28 @@ func (q *Queries) GetPlanSessionByID(ctx context.Context, id pgtype.UUID) (PlanS
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
 	)
 	return i, err
+}
+
+const insertAIProposalUsage = `-- name: InsertAIProposalUsage :exec
+INSERT INTO ai_proposal_usage (coach_id, coach_client_id, created_at)
+VALUES ($1, $2, $3)
+`
+
+type InsertAIProposalUsageParams struct {
+	CoachID       pgtype.UUID
+	CoachClientID pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) InsertAIProposalUsage(ctx context.Context, arg InsertAIProposalUsageParams) error {
+	_, err := q.db.Exec(ctx, insertAIProposalUsage, arg.CoachID, arg.CoachClientID, arg.CreatedAt)
+	return err
 }
 
 const insertPlanExercise = `-- name: InsertPlanExercise :one
@@ -350,7 +532,7 @@ func (q *Queries) ListPlanExercisesBySessionIDs(ctx context.Context, dollar_1 []
 }
 
 const listQueuedSessionsByLink = `-- name: ListQueuedSessionsByLink :many
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
 FROM plan_sessions
 WHERE coach_client_id = $1 AND status = 'queued'
 ORDER BY position ASC, created_at ASC, id ASC
@@ -382,6 +564,67 @@ func (q *Queries) ListQueuedSessionsByLink(ctx context.Context, coachClientID pg
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RevealedNotifiedAt,
+			&i.AiRationale,
+			&i.AiModel,
+			&i.AiContext,
+			&i.AiRequestedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentCompletedOrSkippedForAI = `-- name: ListRecentCompletedOrSkippedForAI :many
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
+FROM plan_sessions
+WHERE coach_client_id = $1
+  AND status IN ('completed', 'skipped')
+  AND completed_at IS NOT NULL
+  AND completed_at >= $2
+ORDER BY completed_at DESC, id DESC
+LIMIT 8
+`
+
+type ListRecentCompletedOrSkippedForAIParams struct {
+	CoachClientID pgtype.UUID
+	CompletedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) ListRecentCompletedOrSkippedForAI(ctx context.Context, arg ListRecentCompletedOrSkippedForAIParams) ([]PlanSession, error) {
+	rows, err := q.db.Query(ctx, listRecentCompletedOrSkippedForAI, arg.CoachClientID, arg.CompletedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlanSession{}
+	for rows.Next() {
+		var i PlanSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.CoachClientID,
+			&i.Position,
+			&i.Title,
+			&i.Notes,
+			&i.Status,
+			&i.VisibleFrom,
+			&i.CompletedAt,
+			&i.AuthorID,
+			&i.AuthorKind,
+			&i.DraftID,
+			&i.ApprovedBy,
+			&i.EditedBeforeApproval,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RevealedNotifiedAt,
+			&i.AiRationale,
+			&i.AiModel,
+			&i.AiContext,
+			&i.AiRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -394,14 +637,18 @@ func (q *Queries) ListQueuedSessionsByLink(ctx context.Context, coachClientID pg
 }
 
 const listSessionsByLink = `-- name: ListSessionsByLink :many
-SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
+SELECT id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
 FROM plan_sessions
 WHERE coach_client_id = $1
-  AND ($2::session_status IS NULL OR status = $2::session_status)
+  AND (
+    ($2::session_status IS NULL AND status <> 'proposed')
+    OR status = $2::session_status
+  )
 ORDER BY
   CASE WHEN status = 'queued' THEN 0 ELSE 1 END ASC,
   position ASC,
   completed_at DESC NULLS LAST,
+  created_at DESC,
   id ASC
 `
 
@@ -436,6 +683,10 @@ func (q *Queries) ListSessionsByLink(ctx context.Context, arg ListSessionsByLink
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RevealedNotifiedAt,
+			&i.AiRationale,
+			&i.AiModel,
+			&i.AiContext,
+			&i.AiRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -448,7 +699,7 @@ func (q *Queries) ListSessionsByLink(ctx context.Context, arg ListSessionsByLink
 }
 
 const lockCoachClient = `-- name: LockCoachClient :one
-SELECT id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at FROM coach_clients WHERE id = $1 FOR UPDATE
+SELECT id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at, ai_instructions, ai_instructions_updated_at, ai_instructions_updated_by FROM coach_clients WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCoachClient(ctx context.Context, id pgtype.UUID) (CoachClient, error) {
@@ -466,6 +717,9 @@ func (q *Queries) LockCoachClient(ctx context.Context, id pgtype.UUID) (CoachCli
 		&i.InactiveAlertedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
 	)
 	return i, err
 }
@@ -476,7 +730,7 @@ SET status       = $2,
     completed_at = $3,
     updated_at   = $4
 WHERE id = $1
-RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
 `
 
 type MarkPlanSessionStatusParams struct {
@@ -511,6 +765,77 @@ func (q *Queries) MarkPlanSessionStatus(ctx context.Context, arg MarkPlanSession
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
+	)
+	return i, err
+}
+
+const replaceProposedSessionInPlace = `-- name: ReplaceProposedSessionInPlace :one
+UPDATE plan_sessions
+SET title                  = $2,
+    notes                  = $3,
+    author_id              = $4,
+    author_kind            = 'agent',
+    approved_by            = NULL,
+    edited_before_approval = false,
+    ai_rationale           = $5,
+    ai_model               = $6,
+    ai_context             = $7,
+    ai_requested_by        = $8,
+    updated_at             = $9
+WHERE id = $1 AND status = 'proposed'
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
+`
+
+type ReplaceProposedSessionInPlaceParams struct {
+	ID            pgtype.UUID
+	Title         string
+	Notes         string
+	AuthorID      pgtype.UUID
+	AiRationale   string
+	AiModel       string
+	AiContext     []byte
+	AiRequestedBy pgtype.UUID
+	UpdatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) ReplaceProposedSessionInPlace(ctx context.Context, arg ReplaceProposedSessionInPlaceParams) (PlanSession, error) {
+	row := q.db.QueryRow(ctx, replaceProposedSessionInPlace,
+		arg.ID,
+		arg.Title,
+		arg.Notes,
+		arg.AuthorID,
+		arg.AiRationale,
+		arg.AiModel,
+		arg.AiContext,
+		arg.AiRequestedBy,
+		arg.UpdatedAt,
+	)
+	var i PlanSession
+	err := row.Scan(
+		&i.ID,
+		&i.CoachClientID,
+		&i.Position,
+		&i.Title,
+		&i.Notes,
+		&i.Status,
+		&i.VisibleFrom,
+		&i.CompletedAt,
+		&i.AuthorID,
+		&i.AuthorKind,
+		&i.DraftID,
+		&i.ApprovedBy,
+		&i.EditedBeforeApproval,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
 	)
 	return i, err
 }
@@ -544,7 +869,7 @@ SET title                  = $2,
     edited_before_approval = $8,
     updated_at             = $9
 WHERE id = $1
-RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at
+RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
 `
 
 type UpdatePlanSessionDetailsParams struct {
@@ -589,6 +914,10 @@ func (q *Queries) UpdatePlanSessionDetails(ctx context.Context, arg UpdatePlanSe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RevealedNotifiedAt,
+		&i.AiRationale,
+		&i.AiModel,
+		&i.AiContext,
+		&i.AiRequestedBy,
 	)
 	return i, err
 }

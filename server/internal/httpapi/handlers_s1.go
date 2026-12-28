@@ -41,17 +41,19 @@ func (h *handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		DisplayName *string `json:"display_name"`
-		UnitPref    *string `json:"unit_pref"`
-		Timezone    *string `json:"timezone"`
+		DisplayName       *string `json:"display_name"`
+		UnitPref          *string `json:"unit_pref"`
+		Timezone          *string `json:"timezone"`
+		AIPlanningConsent *bool   `json:"ai_planning_consent"`
 	}
 	if err := DecodeJSON(w, r, &req); err != nil {
 		return
 	}
 	res, err := h.actors.PatchMe(r.Context(), caller, actors.PatchMeInput{
-		DisplayName: req.DisplayName,
-		UnitPref:    req.UnitPref,
-		Timezone:    req.Timezone,
+		DisplayName:       req.DisplayName,
+		UnitPref:          req.UnitPref,
+		Timezone:          req.Timezone,
+		AIPlanningConsent: req.AIPlanningConsent,
 	})
 	if err != nil {
 		WriteDomainError(w, r, h.logger, err)
@@ -305,6 +307,7 @@ func (h *handlers) patchCoachProfile(w http.ResponseWriter, r *http.Request) {
 		Specialties      *[]string `json:"specialties"`
 		AcceptingClients *bool     `json:"accepting_clients"`
 		MaxClients       *int32    `json:"max_clients"`
+		AIInstructions   *string   `json:"ai_instructions"`
 	}
 	if err := DecodeJSON(w, r, &req); err != nil {
 		return
@@ -313,6 +316,7 @@ func (h *handlers) patchCoachProfile(w http.ResponseWriter, r *http.Request) {
 		Bio:              req.Bio,
 		AcceptingClients: req.AcceptingClients,
 		MaxClients:       req.MaxClients,
+		AIInstructions:   req.AIInstructions,
 	}
 	if req.Specialties != nil {
 		in.HasSpecialties = true

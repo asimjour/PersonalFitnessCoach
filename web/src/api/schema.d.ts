@@ -431,6 +431,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/links/{link_id}/ai-instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get coach-only AI instructions for a client link (R-AI3, R-AI4, R-AI8) */
+        get: operations["getLinkAIInstructions"];
+        /** Set coach-only AI instructions for an active client link (R-AI3, R-AI4, R-AI8) */
+        put: operations["putLinkAIInstructions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/invitations": {
         parameters: {
             query?: never;
@@ -587,6 +605,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/links/{link_id}/session-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate an AI session proposal for an active client link (R-AI1 to R-AI12) */
+        post: operations["createSessionProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/links/{link_id}/sessions/order": {
         parameters: {
             query?: never;
@@ -619,7 +654,7 @@ export interface paths {
         delete: operations["deleteSession"];
         options?: never;
         head?: never;
-        /** Edit a queued session */
+        /** Edit a queued or proposed session */
         patch: operations["patchSession"];
         trace?: never;
     };
@@ -634,6 +669,40 @@ export interface paths {
         put?: never;
         /** Copy a session to the end of a target link's queue */
         post: operations["copySession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add an AI session proposal to the client's queue (R-AI7, R-AI8, R-AI11) */
+        post: operations["acceptSessionProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regenerate an AI session proposal in place (R-AI7 to R-AI12) */
+        post: operations["regenerateSessionProposal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1126,7 +1195,7 @@ export interface components {
     schemas: {
         ErrorBody: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "expired" | "too_large" | "rate_limited" | "internal";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "expired" | "too_large" | "rate_limited" | "ai_failed" | "internal";
             message: string;
             request_id?: string;
         };
@@ -1155,6 +1224,7 @@ export interface components {
             /** @enum {string} */
             unit_pref: "kg" | "lb";
             timezone: string;
+            ai_planning_consent?: boolean | null;
             /** Format: date-time */
             last_active_at: string | null;
             /** Format: date-time */
@@ -1169,6 +1239,16 @@ export interface components {
             max_clients: number;
             /** Format: uuid */
             supervisor_id: string | null;
+            ai_instructions?: string;
+            default_ai_instructions?: string;
+        };
+        LinkAIInstructions: {
+            text: string;
+            /** Format: date-time */
+            updated_at: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            updated_by_name: string;
         };
         Link: {
             /** Format: uuid */
@@ -1224,6 +1304,7 @@ export interface components {
             /** @enum {string} */
             unit_pref: "kg" | "lb";
             timezone: string;
+            ai_planning_consent?: boolean | null;
             /** Format: date-time */
             last_active_at: string | null;
             /** Format: date-time */
@@ -1471,7 +1552,7 @@ export interface components {
             title: string;
             notes: string;
             /** @enum {string} */
-            status: "queued" | "completed" | "skipped";
+            status: "queued" | "completed" | "skipped" | "proposed";
             /** Format: date-time */
             visible_from: string | null;
             /** @enum {string|null} */
@@ -1480,6 +1561,13 @@ export interface components {
             completed_at: string | null;
             exercises: components["schemas"]["PlanExercise"][];
             provenance: components["schemas"]["Provenance"];
+            ai_rationale?: string;
+            ai_model?: string;
+            ai_context?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            ai_requested_by?: string;
         };
         MySessionsResponse: {
             sessions: components["schemas"]["Session"][];
@@ -1932,6 +2020,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description Upstream AI generation failed or returned invalid output after retry */
+        BadGateway: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
     };
     parameters: never;
     requestBodies: never;
@@ -2084,6 +2181,7 @@ export interface operations {
                     /** @enum {string} */
                     unit_pref?: "kg" | "lb";
                     timezone?: string;
+                    ai_planning_consent?: boolean;
                 };
             };
         };
@@ -2632,6 +2730,7 @@ export interface operations {
                     specialties?: string[];
                     accepting_clients?: boolean;
                     max_clients?: number;
+                    ai_instructions?: string;
                 };
             };
         };
@@ -2696,6 +2795,63 @@ export interface operations {
                     "application/json": components["schemas"]["Link"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLinkAIInstructions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Client-specific AI instructions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkAIInstructions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putLinkAIInstructions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated client-specific AI instructions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkAIInstructions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -2967,7 +3123,7 @@ export interface operations {
     listLinkSessions: {
         parameters: {
             query?: {
-                status?: "queued" | "completed" | "skipped";
+                status?: "queued" | "completed" | "skipped" | "proposed";
             };
             header?: never;
             path: {
@@ -3033,6 +3189,41 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    createSessionProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created proposed session */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
     reorderSessions: {
         parameters: {
             query?: never;
@@ -3086,6 +3277,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -3185,6 +3377,75 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    acceptSessionProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    position?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Accepted session now in the queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    regenerateSessionProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Regenerated proposed session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["BadGateway"];
         };
     };
     logSession: {

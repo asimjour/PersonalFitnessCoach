@@ -17,7 +17,7 @@ SET photo_image_id = NULL,
     photo_custom   = false,
     updated_at     = $2
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type ClearActorCustomPhotoParams struct {
@@ -45,6 +45,7 @@ func (q *Queries) ClearActorCustomPhoto(ctx context.Context, arg ClearActorCusto
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
@@ -88,7 +89,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 const createAgentActor = `-- name: CreateAgentActor :one
 INSERT INTO actors (kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, created_at, updated_at)
 VALUES ('agent', $1, $2, true, '', '', NULL, $3, $3)
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type CreateAgentActorParams struct {
@@ -117,6 +118,7 @@ func (q *Queries) CreateAgentActor(ctx context.Context, arg CreateAgentActorPara
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
@@ -157,7 +159,7 @@ func (q *Queries) GetAPIKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 }
 
 const getActorByEmail = `-- name: GetActorByEmail :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE lower(email) = lower($1) ORDER BY created_at ASC LIMIT 1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent FROM actors WHERE lower(email) = lower($1) ORDER BY created_at ASC LIMIT 1
 `
 
 func (q *Queries) GetActorByEmail(ctx context.Context, lower string) (Actor, error) {
@@ -180,12 +182,13 @@ func (q *Queries) GetActorByEmail(ctx context.Context, lower string) (Actor, err
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
 
 const getActorByFirebaseUID = `-- name: GetActorByFirebaseUID :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE firebase_uid = $1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent FROM actors WHERE firebase_uid = $1
 `
 
 func (q *Queries) GetActorByFirebaseUID(ctx context.Context, firebaseUid pgtype.Text) (Actor, error) {
@@ -208,12 +211,13 @@ func (q *Queries) GetActorByFirebaseUID(ctx context.Context, firebaseUid pgtype.
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
 
 const getActorByID = `-- name: GetActorByID :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE id = $1
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent FROM actors WHERE id = $1
 `
 
 func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, error) {
@@ -236,6 +240,7 @@ func (q *Queries) GetActorByID(ctx context.Context, id pgtype.UUID) (Actor, erro
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
@@ -276,7 +281,7 @@ func (q *Queries) ListAPIKeysByActorIDs(ctx context.Context, dollar_1 []pgtype.U
 }
 
 const listActors = `-- name: ListActors :many
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 FROM actors
 WHERE ($2::actor_role IS NULL OR role = $2)
   AND ($3::actor_kind IS NULL OR kind = $3)
@@ -328,6 +333,7 @@ func (q *Queries) ListActors(ctx context.Context, arg ListActorsParams) ([]Actor
 			&i.LastBriefingDate,
 			&i.PhotoImageID,
 			&i.PhotoCustom,
+			&i.AiPlanningConsent,
 		); err != nil {
 			return nil, err
 		}
@@ -366,7 +372,7 @@ func (q *Queries) ListAssistantLinksByAssistantIDs(ctx context.Context, dollar_1
 }
 
 const listCoachProfilesByActorIDs = `-- name: ListCoachProfilesByActorIDs :many
-SELECT actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at FROM coach_profiles
+SELECT actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at, ai_instructions FROM coach_profiles
 WHERE actor_id = ANY($1::uuid[])
 `
 
@@ -388,6 +394,7 @@ func (q *Queries) ListCoachProfilesByActorIDs(ctx context.Context, dollar_1 []pg
 			&i.SupervisorID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AiInstructions,
 		); err != nil {
 			return nil, err
 		}
@@ -464,7 +471,7 @@ SET photo_image_id = $2,
     photo_custom   = true,
     updated_at     = $3
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type SetActorCustomPhotoParams struct {
@@ -493,6 +500,7 @@ func (q *Queries) SetActorCustomPhoto(ctx context.Context, arg SetActorCustomPho
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
@@ -519,17 +527,19 @@ SET display_name        = COALESCE($3, display_name),
     display_name_custom = CASE WHEN $3 IS NOT NULL THEN true ELSE display_name_custom END,
     unit_pref           = COALESCE($4, unit_pref),
     timezone            = COALESCE($5, timezone),
+    ai_planning_consent = COALESCE($6, ai_planning_consent),
     updated_at          = $2
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type UpdateActorMeParams struct {
-	ID          pgtype.UUID
-	UpdatedAt   pgtype.Timestamptz
-	DisplayName pgtype.Text
-	UnitPref    NullUnitPref
-	Timezone    pgtype.Text
+	ID                pgtype.UUID
+	UpdatedAt         pgtype.Timestamptz
+	DisplayName       pgtype.Text
+	UnitPref          NullUnitPref
+	Timezone          pgtype.Text
+	AiPlanningConsent pgtype.Bool
 }
 
 func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (Actor, error) {
@@ -539,6 +549,7 @@ func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (A
 		arg.DisplayName,
 		arg.UnitPref,
 		arg.Timezone,
+		arg.AiPlanningConsent,
 	)
 	var i Actor
 	err := row.Scan(
@@ -558,6 +569,7 @@ func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (A
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
@@ -567,7 +579,7 @@ UPDATE actors
 SET role       = $2,
     updated_at = $3
 WHERE id = $1
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type UpdateActorRoleParams struct {
@@ -596,6 +608,7 @@ func (q *Queries) UpdateActorRole(ctx context.Context, arg UpdateActorRoleParams
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }
@@ -643,7 +656,7 @@ ON CONFLICT (firebase_uid) DO UPDATE SET
     ELSE actors.display_name
   END,
   updated_at   = EXCLUDED.updated_at
-RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom
+RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type UpsertHumanActorParams struct {
@@ -682,6 +695,7 @@ func (q *Queries) UpsertHumanActor(ctx context.Context, arg UpsertHumanActorPara
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }

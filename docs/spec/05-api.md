@@ -24,7 +24,9 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | 409 | `conflict` | state conflict: duplicate, stale `base_version`, draft already decided, idempotency mismatch, capacity |
 | 410 | `expired` | expired invitation |
 | 413 | `too_large` | body over 1 MiB |
+| 429 | `rate_limited` | per-actor or daily AI proposal rate limit exceeded (R-AI9) |
 | 500 | `internal` | unexpected error (log it with the request id) |
+| 502 | `ai_failed` | AI session proposal failed or failed validation after retry (R-AI6) |
 
 ## 5.2 Endpoints
 
@@ -40,7 +42,7 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | Method and path | Who | Body → response |
 |---|---|---|
 | `GET /v1/me` | any | → `{actor, link?, coach_profile?}`. `link` is the client's active link with its coach; `coach_profile` for coaches |
-| `PATCH /v1/me` | humans | `{display_name?, unit_pref?, timezone?}` → same as GET |
+| `PATCH /v1/me` | humans | `{display_name?, unit_pref?, timezone?, ai_planning_consent?}` → same as GET (`ai_planning_consent`: boolean, R-AI10) |
 | `PUT /v1/me/photo` | humans | `{image_id}` → `MeResponse` (sets custom photo, R-IM4) |
 | `DELETE /v1/me/photo` | humans | → `MeResponse` (clears custom photo back to Google photo, R-IM4) |
 | `POST /v1/devices` | humans | `{fcm_token, platform}` → 204 (upsert by token) |
@@ -65,7 +67,9 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `GET /v1/coaches` | clients | → list of `CoachCard {id, kind, display_name, photo_url, bio, specialties, active_clients, max_clients}` (R-M1) |
 | `GET /v1/coaches/{id}` | any actor | → `CoachProfileDetail` (`CoachCard` fields + `supervisor_name`); 404 unless listed (R-M1), caller's current coach, self, or admin (R-M6) |
 | `POST /v1/me/coach` | clients | `{coach_id}` or `{auto: true}` → `Link` (R-M2) |
-| `PATCH /v1/coach/profile` | coaches | `{bio?, specialties?, accepting_clients?, max_clients?}` → coach profile |
+| `PATCH /v1/coach/profile` | coaches | `{bio?, specialties?, accepting_clients?, max_clients?, ai_instructions?}` → coach profile (includes `ai_instructions`, `default_ai_instructions` for coaches only, R-AI3/R-AI4) |
+| `PUT /v1/links/{link_id}/ai-instructions` | human coach of active link | `{text}` (≤ 4,000 chars) → `{text, updated_at, updated_by}` (coach side only, R-AI3/R-AI4/R-AI8) |
+| `GET /v1/links/{link_id}/ai-instructions` | human coach of link (or admin) | → `{text, updated_at, updated_by}` (403/404 for members, R-AI4/R-AI8) |
 | `GET /v1/clients` | coaches, assistants, supervisors | → list of `ClientSummary {link_id, client, coach: {id, display_name, kind}, started_at, last_active_at, visible_count, hidden_count, last_check_in?, low_queue, inactive, profile_incomplete}`. Server-computed (D-W1-1, R-CP7): `visible_count` counts queued sessions with `visible_from <= now`; `hidden_count` counts queued sessions with `visible_from IS NULL`; `low_queue` is `hidden_count == 0` (R-Q8); `inactive` is `COALESCE(client.last_active_at, link.started_at) <= now - 7 days` (R-T1); `last_check_in` is the latest check-in on the link or `null`; `profile_incomplete` is `true` when `missing_fields` is non-empty |
 | `GET /v1/links/{link_id}` | any relation | → `Link {id, coach, client, status, source, started_at, ended_at}` |
 | `POST /v1/invitations` | coaches | → 201 `{id, token, url, expires_at}` (`url` is `PUBLIC_URL + "/invite/" + token`, W-H3) |
@@ -83,16 +87,19 @@ REST over HTTPS, JSON, base path `/v1`. Document every endpoint in `api/openapi.
 | `PATCH /v1/exercises/{id}` | owner coach (own), admin (shared or own) | `{image_id}` → Exercise (R-EX2) |
 
 ### Sessions
-`Session {id, link_id, position, title, notes, status, visible_from, completed_at, exercises: [PlanExercise], provenance}`;
+`Session {id, link_id, position, title, notes, status, visible_from, completed_at, exercises: [PlanExercise], provenance, ai_rationale?, ai_model?, ai_context?, ai_requested_by?}` (`ai_*` fields are omitted on all member-facing responses, R-AI4);
 `PlanExercise {id, exercise: {id, name, muscle_group, image_url, image_author, image_license, image_license_url, image_source_url}, position, target_sets, target_reps, target_weight_kg, rest_seconds, notes}`.
 
 | Method and path | Who | Body → response |
 |---|---|---|
-| `GET /v1/me/sessions` | clients | → `{sessions: [Session], next_reveal_at}` (R-Q9) |
-| `GET /v1/links/{link_id}/sessions?status=queued|completed|skipped` | coach side | → all sessions including hidden, with `visibility: visible|scheduled|hidden` |
+| `GET /v1/me/sessions` | clients | → `{sessions: [Session], next_reveal_at}` (R-Q9; never includes `proposed` sessions) |
+| `GET /v1/links/{link_id}/sessions?status=queued|completed|skipped|proposed` | coach side (human coach only for `proposed`) | → all sessions including hidden, with `visibility: visible|scheduled|hidden` (`status=proposed` returns open proposals with `ai_rationale`, `ai_model`, `ai_context`) |
 | `POST /v1/links/{link_id}/sessions` | coach side (assistant → draft) | `{title, notes?, position?, exercises: [{exercise_id, target_sets, target_reps, target_weight_kg?, rest_seconds?, notes?}]}` → 201 Session |
-| `GET /v1/sessions/{id}` | any relation (clients: visible or done only) | → Session |
-| `PATCH /v1/sessions/{id}` | coach side (assistant → draft) | same fields as create, all optional; `exercises` replaces the list → Session |
+| `POST /v1/links/{link_id}/session-proposals` | human coach of active link | `{note?}` → 201 Session (`status: "proposed"`, R-AI3–R-AI10; 409 if no consent or ≥ max open proposals; 429 if daily limit reached; 502 `ai_failed` on failure) |
+| `POST /v1/sessions/{id}/accept` | human coach of active link | `{position?}` → 200 Session (`status: "queued"`, R-AI7) |
+| `POST /v1/sessions/{id}/regenerate` | human coach of active link | `{note?}` → 200 Session (`status: "proposed"`, replaced in place, R-AI7) |
+| `GET /v1/sessions/{id}` | any relation (clients: visible or done only; 404 on `proposed`) | → Session |
+| `PATCH /v1/sessions/{id}` | coach side (assistant → draft; human coach only on `proposed`) | same fields as create, all optional; `exercises` replaces the list → Session (editing a proposal preserves `author = Spotter AI` and sets `edited_before_approval = true`) |
 | `DELETE /v1/sessions/{id}` | coach side (not assistant) | → 204 |
 | `PUT /v1/links/{link_id}/sessions/order` | coach side (not assistant) | `{session_ids: [...]}` (all queued ids, new order) → list |
 | `POST /v1/sessions/{id}/copy` | coach side (not assistant) | `{link_id}` → 201 Session (R-Q11) |

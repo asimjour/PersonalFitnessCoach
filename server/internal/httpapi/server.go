@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
@@ -38,20 +39,23 @@ type DBPinger interface {
 
 // Dependencies holds injected dependencies for the HTTP API server.
 type Dependencies struct {
-	Pool              *pgxpool.Pool
-	Pinger            DBPinger
-	Clock             clock.Clock
-	ControllableClock *clock.Controllable
-	Authenticator     *auth.Authenticator
-	Notifier          notify.Notifier
-	Store             storage.Store
-	LocalStorage      *storage.Local
-	Logger            *slog.Logger
-	Version           string
-	PublicURL         string
-	TickSecret        string
-	RateLimitRPS      float64
-	RateLimitBurst    int
+	Pool                        *pgxpool.Pool
+	Pinger                      DBPinger
+	Clock                       clock.Clock
+	ControllableClock           *clock.Controllable
+	Authenticator               *auth.Authenticator
+	Notifier                    notify.Notifier
+	Store                       storage.Store
+	LocalStorage                *storage.Local
+	Logger                      *slog.Logger
+	Version                     string
+	PublicURL                   string
+	TickSecret                  string
+	RateLimitRPS                float64
+	RateLimitBurst              int
+	Proposer                    ai.Proposer
+	AIMaxOpenProposals          int
+	AIMaxDailyProposalsPerCoach int
 }
 
 // NewRouter constructs the Chi HTTP router with middleware and S0/S1 routes.
@@ -82,7 +86,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(requestIDHeader)
 	r.Use(requestLogger(logger, clk))
 	r.Use(recoverJSON(logger))
-	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(routeAwareTimeout(30*time.Second, 55*time.Second))
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
@@ -124,6 +128,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	exercisesSvc := exercises.NewService(deps.Pool, clk)
 	exercisesSvc.SetStore(store)
 	plansSvc.SetStore(store)
+	plansSvc.SetAI(deps.Proposer, logger, deps.AIMaxOpenProposals, deps.AIMaxDailyProposalsPerCoach)
 	loggingSvc.SetStore(store)
 	imagesSvc := images.NewService(deps.Pool, clk, store)
 
@@ -205,6 +210,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/coach/briefing", h.getCoachBriefing)
 		r.Get("/clients", h.listClients)
 		r.Get("/links/{link_id}", h.getLink)
+		r.Get("/links/{link_id}/ai-instructions", h.getLinkAIInstructions)
+		r.Put("/links/{link_id}/ai-instructions", h.putLinkAIInstructions)
 		r.Post("/invitations", h.createInvitation)
 		r.Get("/invitations", h.listInvitations)
 		r.Get("/invitations/{token}", h.getInvitation)
@@ -222,11 +229,14 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Sessions & queue
 		r.Get("/links/{link_id}/sessions", h.listLinkSessions)
 		r.Post("/links/{link_id}/sessions", h.createSession)
+		r.Post("/links/{link_id}/session-proposals", h.createSessionProposal)
 		r.Put("/links/{link_id}/sessions/order", h.reorderSessions)
 		r.Get("/sessions/{id}", h.getSession)
 		r.Patch("/sessions/{id}", h.patchSession)
 		r.Delete("/sessions/{id}", h.deleteSession)
 		r.Post("/sessions/{id}/copy", h.copySession)
+		r.Post("/sessions/{id}/accept", h.acceptSessionProposal)
+		r.Post("/sessions/{id}/regenerate", h.regenerateSessionProposal)
 
 		// Logging, check-ins, history & progress
 		r.Post("/sessions/{id}/log", h.logSession)

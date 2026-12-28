@@ -123,6 +123,8 @@ paths:
                   enum: [kg, lb]
                 timezone:
                   type: string
+                ai_planning_consent:
+                  type: boolean
       responses:
         "200":
           description: Updated actor details
@@ -712,6 +714,9 @@ paths:
                   type: boolean
                 max_clients:
                   type: integer
+                ai_instructions:
+                  type: string
+                  maxLength: 4000
       responses:
         "200":
           description: Updated coach profile
@@ -772,6 +777,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Link"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/ai-instructions:
+    get:
+      summary: Get coach-only AI instructions for a client link (R-AI3, R-AI4, R-AI8)
+      operationId: getLinkAIInstructions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Client-specific AI instructions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkAIInstructions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      summary: Set coach-only AI instructions for an active client link (R-AI3, R-AI4, R-AI8)
+      operationId: putLinkAIInstructions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  maxLength: 4000
+      responses:
+        "200":
+          description: Updated client-specific AI instructions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkAIInstructions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1067,7 +1135,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [queued, completed, skipped]
+            enum: [queued, completed, skipped, proposed]
       responses:
         "200":
           description: Sessions with visibility state
@@ -1126,6 +1194,50 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/links/{link_id}/session-proposals:
+    post:
+      summary: Generate an AI session proposal for an active client link (R-AI1 to R-AI12)
+      operationId: createSessionProposal
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note:
+                  type: string
+                  maxLength: 1000
+      responses:
+        "201":
+          description: Created proposed session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /v1/links/{link_id}/sessions/order:
     put:
       summary: Reorder queued sessions on a link
@@ -1187,10 +1299,12 @@ paths:
                 $ref: "#/components/schemas/Session"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
     patch:
-      summary: Edit a queued session
+      summary: Edit a queued or proposed session
       operationId: patchSession
       security:
         - BearerAuth: []
@@ -1294,6 +1408,92 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/sessions/{id}/accept:
+    post:
+      summary: Add an AI session proposal to the client's queue (R-AI7, R-AI8, R-AI11)
+      operationId: acceptSessionProposal
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                position:
+                  type: integer
+                  minimum: 1
+      responses:
+        "200":
+          description: Accepted session now in the queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/sessions/{id}/regenerate:
+    post:
+      summary: Regenerate an AI session proposal in place (R-AI7 to R-AI12)
+      operationId: regenerateSessionProposal
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note:
+                  type: string
+                  maxLength: 1000
+      responses:
+        "200":
+          description: Regenerated proposed session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/BadGateway"
   /v1/sessions/{id}/log:
     post:
       summary: Complete a visible session with set logs (idempotent by device id)
@@ -2414,6 +2614,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    BadGateway:
+      description: Upstream AI generation failed or returned invalid output after retry
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
   schemas:
     ErrorBody:
       type: object
@@ -2431,6 +2637,7 @@ components:
             - expired
             - too_large
             - rate_limited
+            - ai_failed
             - internal
         message:
           type: string
@@ -2486,6 +2693,8 @@ components:
           enum: [kg, lb]
         timezone:
           type: string
+        ai_planning_consent:
+          type: ["boolean", "null"]
         last_active_at:
           type: ["string", "null"]
           format: date-time
@@ -2513,6 +2722,25 @@ components:
         supervisor_id:
           type: ["string", "null"]
           format: uuid
+        ai_instructions:
+          type: string
+        default_ai_instructions:
+          type: string
+    LinkAIInstructions:
+      type: object
+      additionalProperties: false
+      required: [text, updated_at, updated_by, updated_by_name]
+      properties:
+        text:
+          type: string
+        updated_at:
+          type: ["string", "null"]
+          format: date-time
+        updated_by:
+          type: ["string", "null"]
+          format: uuid
+        updated_by_name:
+          type: string
     Link:
       type: object
       additionalProperties: false
@@ -2615,6 +2843,8 @@ components:
           enum: [kg, lb]
         timezone:
           type: string
+        ai_planning_consent:
+          type: ["boolean", "null"]
         last_active_at:
           type: ["string", "null"]
           format: date-time
@@ -3146,7 +3376,7 @@ components:
           type: string
         status:
           type: string
-          enum: [queued, completed, skipped]
+          enum: [queued, completed, skipped, proposed]
         visible_from:
           type: ["string", "null"]
           format: date-time
@@ -3162,6 +3392,16 @@ components:
             $ref: "#/components/schemas/PlanExercise"
         provenance:
           $ref: "#/components/schemas/Provenance"
+        ai_rationale:
+          type: string
+        ai_model:
+          type: string
+        ai_context:
+          type: object
+          additionalProperties: true
+        ai_requested_by:
+          type: string
+          format: uuid
     MySessionsResponse:
       type: object
       additionalProperties: false

@@ -16,7 +16,7 @@ The milestones that build it are in `11-web-milestones.md`. Rule ids in this fil
 - **Offline logging** (an outbox that works without signal across app restarts), **background video upload**, and **push notifications**. These stay for the Android app. The web app polls the event feed instead (§10.8).
 - In-app video recording beyond what the browser's file picker offers. Members pick or record a clip with the phone's own camera through `<input type="file" accept="video/*">`.
 - A service worker or offline caching. A web app manifest for "Add to Home Screen" is allowed (W6).
-- Payments, AI logic of any kind, LLM SDKs (see `AGENTS.md` §1).
+- Payments, client-side AI logic, or LLM SDKs in `web/` (see `AGENTS.md` §1; server-side AI session proposals are coach-reviewed via `/v1` APIs only, `12-ai-proposals.md`).
 - Admin screens, except the optional milestone W7.
 
 ## 10.3 Tech stack (fixed; do not substitute)

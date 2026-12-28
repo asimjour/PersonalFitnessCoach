@@ -262,7 +262,7 @@ func (q *Queries) ListLatestClientProfileVersionsByClientIDs(ctx context.Context
 }
 
 const lockActor = `-- name: LockActor :one
-SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom FROM actors WHERE id = $1 FOR UPDATE
+SELECT id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent FROM actors WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockActor(ctx context.Context, id pgtype.UUID) (Actor, error) {
@@ -285,6 +285,7 @@ func (q *Queries) LockActor(ctx context.Context, id pgtype.UUID) (Actor, error) 
 		&i.LastBriefingDate,
 		&i.PhotoImageID,
 		&i.PhotoCustom,
+		&i.AiPlanningConsent,
 	)
 	return i, err
 }

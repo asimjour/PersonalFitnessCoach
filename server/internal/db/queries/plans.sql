@@ -39,11 +39,15 @@ ORDER BY position ASC, created_at ASC, id ASC;
 SELECT *
 FROM plan_sessions
 WHERE coach_client_id = $1
-  AND (sqlc.narg('status')::session_status IS NULL OR status = sqlc.narg('status')::session_status)
+  AND (
+    (sqlc.narg('status')::session_status IS NULL AND status <> 'proposed')
+    OR status = sqlc.narg('status')::session_status
+  )
 ORDER BY
   CASE WHEN status = 'queued' THEN 0 ELSE 1 END ASC,
   position ASC,
   completed_at DESC NULLS LAST,
+  created_at DESC,
   id ASC;
 
 -- name: UpdatePlanSessionQueueState :exec
@@ -142,3 +146,77 @@ FROM plan_exercises pe
 JOIN exercises e ON e.id = pe.exercise_id
 WHERE pe.session_id = ANY($1::uuid[])
 ORDER BY pe.session_id ASC, pe.position ASC, pe.id ASC;
+
+-- name: CreateProposedSession :one
+INSERT INTO plan_sessions (
+  coach_client_id,
+  position,
+  title,
+  notes,
+  status,
+  visible_from,
+  author_id,
+  author_kind,
+  draft_id,
+  approved_by,
+  edited_before_approval,
+  ai_rationale,
+  ai_model,
+  ai_context,
+  ai_requested_by,
+  created_at,
+  updated_at
+)
+VALUES ($1, 0, $2, $3, 'proposed', NULL, $4, 'agent', NULL, NULL, false, $5, $6, $7, $8, $9, $9)
+RETURNING *;
+
+-- name: ReplaceProposedSessionInPlace :one
+UPDATE plan_sessions
+SET title                  = $2,
+    notes                  = $3,
+    author_id              = $4,
+    author_kind            = 'agent',
+    approved_by            = NULL,
+    edited_before_approval = false,
+    ai_rationale           = $5,
+    ai_model               = $6,
+    ai_context             = $7,
+    ai_requested_by        = $8,
+    updated_at             = $9
+WHERE id = $1 AND status = 'proposed'
+RETURNING *;
+
+-- name: AcceptProposedSession :one
+UPDATE plan_sessions
+SET status      = 'queued',
+    position    = $2,
+    approved_by = $3,
+    updated_at  = $4
+WHERE id = $1 AND status = 'proposed'
+RETURNING *;
+
+-- name: CountOpenProposalsByLink :one
+SELECT COUNT(*)::int4
+FROM plan_sessions
+WHERE coach_client_id = $1 AND status = 'proposed';
+
+-- name: InsertAIProposalUsage :exec
+INSERT INTO ai_proposal_usage (coach_id, coach_client_id, created_at)
+VALUES ($1, $2, $3);
+
+-- name: CountCoachDailyProposalUsage :one
+SELECT COUNT(*)::int4
+FROM ai_proposal_usage
+WHERE coach_id = $1
+  AND created_at >= $2
+  AND created_at < $3;
+
+-- name: ListRecentCompletedOrSkippedForAI :many
+SELECT *
+FROM plan_sessions
+WHERE coach_client_id = $1
+  AND status IN ('completed', 'skipped')
+  AND completed_at IS NOT NULL
+  AND completed_at >= $2
+ORDER BY completed_at DESC, id DESC
+LIMIT 8;

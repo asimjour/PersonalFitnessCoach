@@ -34,7 +34,7 @@ func (q *Queries) CountAssistantLinksForActor(ctx context.Context, assistantID p
 const createCoachClientLink = `-- name: CreateCoachClientLink :one
 INSERT INTO coach_clients (coach_id, client_id, status, source, started_at, created_at, updated_at)
 VALUES ($1, $2, 'active', $3, $4, $4, $4)
-RETURNING id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at
+RETURNING id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at, ai_instructions, ai_instructions_updated_at, ai_instructions_updated_by
 `
 
 type CreateCoachClientLinkParams struct {
@@ -64,6 +64,9 @@ func (q *Queries) CreateCoachClientLink(ctx context.Context, arg CreateCoachClie
 		&i.InactiveAlertedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
 	)
 	return i, err
 }
@@ -107,7 +110,7 @@ SET status     = 'ended',
     ended_at   = $2,
     updated_at = $2
 WHERE client_id = $1 AND status = 'active'
-RETURNING id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at
+RETURNING id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at, ai_instructions, ai_instructions_updated_at, ai_instructions_updated_by
 `
 
 type EndActiveLinkForClientParams struct {
@@ -130,12 +133,15 @@ func (q *Queries) EndActiveLinkForClient(ctx context.Context, arg EndActiveLinkF
 		&i.InactiveAlertedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
 	)
 	return i, err
 }
 
 const getActiveLinkByClient = `-- name: GetActiveLinkByClient :one
-SELECT id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at FROM coach_clients WHERE client_id = $1 AND status = 'active'
+SELECT id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at, ai_instructions, ai_instructions_updated_at, ai_instructions_updated_by FROM coach_clients WHERE client_id = $1 AND status = 'active'
 `
 
 func (q *Queries) GetActiveLinkByClient(ctx context.Context, clientID pgtype.UUID) (CoachClient, error) {
@@ -153,6 +159,9 @@ func (q *Queries) GetActiveLinkByClient(ctx context.Context, clientID pgtype.UUI
 		&i.InactiveAlertedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
 	)
 	return i, err
 }
@@ -225,7 +234,7 @@ func (q *Queries) GetCoachCardByID(ctx context.Context, id pgtype.UUID) (GetCoac
 }
 
 const getCoachProfile = `-- name: GetCoachProfile :one
-SELECT actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at FROM coach_profiles WHERE actor_id = $1
+SELECT actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at, ai_instructions FROM coach_profiles WHERE actor_id = $1
 `
 
 func (q *Queries) GetCoachProfile(ctx context.Context, actorID pgtype.UUID) (CoachProfile, error) {
@@ -240,6 +249,7 @@ func (q *Queries) GetCoachProfile(ctx context.Context, actorID pgtype.UUID) (Coa
 		&i.SupervisorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
 	)
 	return i, err
 }
@@ -263,8 +273,41 @@ func (q *Queries) GetInvitationByToken(ctx context.Context, token string) (Invit
 	return i, err
 }
 
+const getLinkAIInstructions = `-- name: GetLinkAIInstructions :one
+SELECT
+  cc.id,
+  cc.ai_instructions,
+  cc.ai_instructions_updated_at,
+  cc.ai_instructions_updated_by,
+  COALESCE(u.display_name, '')::text AS updated_by_name
+FROM coach_clients cc
+LEFT JOIN actors u ON u.id = cc.ai_instructions_updated_by
+WHERE cc.id = $1
+`
+
+type GetLinkAIInstructionsRow struct {
+	ID                      pgtype.UUID
+	AiInstructions          string
+	AiInstructionsUpdatedAt pgtype.Timestamptz
+	AiInstructionsUpdatedBy pgtype.UUID
+	UpdatedByName           string
+}
+
+func (q *Queries) GetLinkAIInstructions(ctx context.Context, id pgtype.UUID) (GetLinkAIInstructionsRow, error) {
+	row := q.db.QueryRow(ctx, getLinkAIInstructions, id)
+	var i GetLinkAIInstructionsRow
+	err := row.Scan(
+		&i.ID,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
+		&i.UpdatedByName,
+	)
+	return i, err
+}
+
 const getLinkByID = `-- name: GetLinkByID :one
-SELECT id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at FROM coach_clients WHERE id = $1
+SELECT id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at, ai_instructions, ai_instructions_updated_at, ai_instructions_updated_by FROM coach_clients WHERE id = $1
 `
 
 func (q *Queries) GetLinkByID(ctx context.Context, id pgtype.UUID) (CoachClient, error) {
@@ -282,6 +325,9 @@ func (q *Queries) GetLinkByID(ctx context.Context, id pgtype.UUID) (CoachClient,
 		&i.InactiveAlertedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
 	)
 	return i, err
 }
@@ -335,6 +381,7 @@ SELECT
   c.photo_custom AS client_photo_custom,
   c.unit_pref AS client_unit_pref,
   c.timezone AS client_timezone,
+  c.ai_planning_consent AS client_ai_planning_consent,
   c.last_active_at AS client_last_active_at,
   c.created_at AS client_created_at,
   co.id AS coach_id,
@@ -382,25 +429,26 @@ type ListActiveClientsForActorParams struct {
 }
 
 type ListActiveClientsForActorRow struct {
-	LinkID             pgtype.UUID
-	StartedAt          pgtype.Timestamptz
-	ClientID           pgtype.UUID
-	ClientKind         ActorKind
-	ClientRole         ActorRole
-	ClientDisplayName  string
-	ClientEmail        string
-	ClientPhotoUrl     string
-	ClientPhotoImageID pgtype.UUID
-	ClientPhotoCustom  bool
-	ClientUnitPref     UnitPref
-	ClientTimezone     string
-	ClientLastActiveAt pgtype.Timestamptz
-	ClientCreatedAt    pgtype.Timestamptz
-	CoachID            pgtype.UUID
-	CoachDisplayName   string
-	CoachKind          ActorKind
-	VisibleCount       int32
-	HiddenCount        int32
+	LinkID                  pgtype.UUID
+	StartedAt               pgtype.Timestamptz
+	ClientID                pgtype.UUID
+	ClientKind              ActorKind
+	ClientRole              ActorRole
+	ClientDisplayName       string
+	ClientEmail             string
+	ClientPhotoUrl          string
+	ClientPhotoImageID      pgtype.UUID
+	ClientPhotoCustom       bool
+	ClientUnitPref          UnitPref
+	ClientTimezone          string
+	ClientAiPlanningConsent pgtype.Bool
+	ClientLastActiveAt      pgtype.Timestamptz
+	ClientCreatedAt         pgtype.Timestamptz
+	CoachID                 pgtype.UUID
+	CoachDisplayName        string
+	CoachKind               ActorKind
+	VisibleCount            int32
+	HiddenCount             int32
 }
 
 func (q *Queries) ListActiveClientsForActor(ctx context.Context, arg ListActiveClientsForActorParams) ([]ListActiveClientsForActorRow, error) {
@@ -431,6 +479,7 @@ func (q *Queries) ListActiveClientsForActor(ctx context.Context, arg ListActiveC
 			&i.ClientPhotoCustom,
 			&i.ClientUnitPref,
 			&i.ClientTimezone,
+			&i.ClientAiPlanningConsent,
 			&i.ClientLastActiveAt,
 			&i.ClientCreatedAt,
 			&i.CoachID,
@@ -733,7 +782,7 @@ UPDATE coach_profiles
 SET supervisor_id = $2,
     updated_at    = $3
 WHERE actor_id = $1
-RETURNING actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at
+RETURNING actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at, ai_instructions
 `
 
 type SetCoachSupervisorParams struct {
@@ -754,6 +803,7 @@ func (q *Queries) SetCoachSupervisor(ctx context.Context, arg SetCoachSupervisor
 		&i.SupervisorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
 	)
 	return i, err
 }
@@ -782,9 +832,10 @@ SET bio               = COALESCE($3, bio),
     specialties       = COALESCE($4, specialties),
     accepting_clients = COALESCE($5, accepting_clients),
     max_clients       = COALESCE($6, max_clients),
+    ai_instructions   = COALESCE($7, ai_instructions),
     updated_at        = $2
 WHERE actor_id = $1
-RETURNING actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at
+RETURNING actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at, ai_instructions
 `
 
 type UpdateCoachProfileParams struct {
@@ -794,6 +845,7 @@ type UpdateCoachProfileParams struct {
 	Specialties      []string
 	AcceptingClients pgtype.Bool
 	MaxClients       pgtype.Int4
+	AiInstructions   pgtype.Text
 }
 
 func (q *Queries) UpdateCoachProfile(ctx context.Context, arg UpdateCoachProfileParams) (CoachProfile, error) {
@@ -804,6 +856,7 @@ func (q *Queries) UpdateCoachProfile(ctx context.Context, arg UpdateCoachProfile
 		arg.Specialties,
 		arg.AcceptingClients,
 		arg.MaxClients,
+		arg.AiInstructions,
 	)
 	var i CoachProfile
 	err := row.Scan(
@@ -815,6 +868,51 @@ func (q *Queries) UpdateCoachProfile(ctx context.Context, arg UpdateCoachProfile
 		&i.SupervisorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
+	)
+	return i, err
+}
+
+const updateLinkAIInstructions = `-- name: UpdateLinkAIInstructions :one
+UPDATE coach_clients
+SET ai_instructions            = $2,
+    ai_instructions_updated_at = $3,
+    ai_instructions_updated_by = $4,
+    updated_at                 = $3
+WHERE id = $1
+RETURNING id, coach_id, client_id, status, source, started_at, ended_at, low_queue_alerted, inactive_alerted_at, created_at, updated_at, ai_instructions, ai_instructions_updated_at, ai_instructions_updated_by
+`
+
+type UpdateLinkAIInstructionsParams struct {
+	ID                      pgtype.UUID
+	AiInstructions          string
+	AiInstructionsUpdatedAt pgtype.Timestamptz
+	AiInstructionsUpdatedBy pgtype.UUID
+}
+
+func (q *Queries) UpdateLinkAIInstructions(ctx context.Context, arg UpdateLinkAIInstructionsParams) (CoachClient, error) {
+	row := q.db.QueryRow(ctx, updateLinkAIInstructions,
+		arg.ID,
+		arg.AiInstructions,
+		arg.AiInstructionsUpdatedAt,
+		arg.AiInstructionsUpdatedBy,
+	)
+	var i CoachClient
+	err := row.Scan(
+		&i.ID,
+		&i.CoachID,
+		&i.ClientID,
+		&i.Status,
+		&i.Source,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.LowQueueAlerted,
+		&i.InactiveAlertedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AiInstructions,
+		&i.AiInstructionsUpdatedAt,
+		&i.AiInstructionsUpdatedBy,
 	)
 	return i, err
 }
@@ -826,7 +924,7 @@ ON CONFLICT (actor_id) DO UPDATE SET
   bio         = CASE WHEN $2 <> '' THEN $2 ELSE coach_profiles.bio END,
   specialties = CASE WHEN cardinality($3::text[]) > 0 THEN $3 ELSE coach_profiles.specialties END,
   updated_at  = EXCLUDED.updated_at
-RETURNING actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at
+RETURNING actor_id, bio, specialties, accepting_clients, max_clients, supervisor_id, created_at, updated_at, ai_instructions
 `
 
 type UpsertCoachProfileParams struct {
@@ -859,6 +957,7 @@ func (q *Queries) UpsertCoachProfile(ctx context.Context, arg UpsertCoachProfile
 		&i.SupervisorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AiInstructions,
 	)
 	return i, err
 }
