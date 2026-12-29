@@ -77,7 +77,7 @@ test("J-10 & J-10b & J-10c Guided About me flow, resume at step 4, coach brief +
     // J-10b partial check: Coach Clients list marks member as "Profile incomplete".
     await signInDevUI(coachPage, coachUid, coachEmail, coachName);
     await expect(coachPage).toHaveURL(/\/coach$/);
-    await coachPage.getByRole("link", { name: "Clients" }).click();
+    await coachPage.getByRole("link", { name: "Clients", exact: true }).click();
     const amirRow = coachPage.locator("tr", { hasText: memberName });
     await expect(amirRow).toBeVisible();
     await expect(amirRow.getByText("Profile incomplete")).toBeVisible();
