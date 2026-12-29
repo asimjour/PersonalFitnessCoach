@@ -137,8 +137,17 @@ describe("W8 MemberAboutMePage (all 8 steps) and Coach ClientBrief components", 
     let current = makeEmptyProfile();
     const patches: PatchProfileRequest[] = [];
 
+    let consentSaved: boolean | undefined;
     server.use(
       http.get(`${BASE}/v1/me`, () => HttpResponse.json(MEMBER_ME)),
+      http.patch(`${BASE}/v1/me`, async ({ request }) => {
+        const body = (await request.json()) as { ai_planning_consent?: boolean };
+        consentSaved = body.ai_planning_consent;
+        return HttpResponse.json({
+          ...MEMBER_ME,
+          actor: { ...MEMBER_ME.actor, ai_planning_consent: body.ai_planning_consent ?? null },
+        });
+      }),
       http.get(`${BASE}/v1/events/cursor`, () => HttpResponse.json({ cursor: "" })),
       http.get(`${BASE}/v1/profile/options`, () => HttpResponse.json(PROFILE_OPTIONS)),
       http.get(`${BASE}/v1/links/${LINK_ID}/profile`, () => HttpResponse.json(current)),
@@ -239,10 +248,19 @@ describe("W8 MemberAboutMePage (all 8 steps) and Coach ClientBrief components", 
     await user.type(screen.getByLabelText("Training preferences"), "Short warm-ups");
     await user.click(screen.getByRole("button", { name: "Finish" }));
 
+    // Final AI-assisted planning consent step (W-AI4)
+    expect(
+      await screen.findByText(
+        /Let your coach use AI \(Google Gemini\) to help draft your sessions from these answers\?/i,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Yes" }));
+
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Today Home" })).toBeInTheDocument();
     });
 
+    expect(consentSaved).toBe(true);
     expect(patches).toHaveLength(8);
     expect(patches.map((p) => p.base_version)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(patches[1]?.experience_level).toBe("intermediate");

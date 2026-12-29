@@ -111,6 +111,11 @@ test("J-10 & J-10b & J-10c Guided About me flow, resume at step 4, coach brief +
     await memberPage.getByLabel("Training preferences").fill("Prefer compound lifts");
     await memberPage.getByRole("button", { name: "Finish" }).click();
 
+    await expect(
+      memberPage.getByText(/Let your coach use AI \(Google Gemini\) to help draft your sessions/i),
+    ).toBeVisible();
+    await memberPage.getByRole("button", { name: "Yes" }).click();
+
     await expect(memberPage).toHaveURL(/\/app$/);
     await expect(memberPage.getByText(/Finish your profile/)).toHaveCount(0);
 
