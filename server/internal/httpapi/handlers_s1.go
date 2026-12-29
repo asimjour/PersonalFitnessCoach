@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -35,23 +37,46 @@ func (h *handlers) getMe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, res)
 }
 
+type optionalNullableBool struct {
+	Set   bool
+	Value *bool
+}
+
+func (o *optionalNullableBool) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var b bool
+	if err := json.Unmarshal(trimmed, &b); err != nil {
+		return err
+	}
+	o.Value = &b
+	return nil
+}
+
 func (h *handlers) patchMe(w http.ResponseWriter, r *http.Request) {
 	caller, ok := callerFromRequest(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
-		DisplayName *string `json:"display_name"`
-		UnitPref    *string `json:"unit_pref"`
-		Timezone    *string `json:"timezone"`
+		DisplayName       *string              `json:"display_name"`
+		UnitPref          *string              `json:"unit_pref"`
+		Timezone          *string              `json:"timezone"`
+		AIPlanningConsent optionalNullableBool `json:"ai_planning_consent"`
 	}
 	if err := DecodeJSON(w, r, &req); err != nil {
 		return
 	}
 	res, err := h.actors.PatchMe(r.Context(), caller, actors.PatchMeInput{
-		DisplayName: req.DisplayName,
-		UnitPref:    req.UnitPref,
-		Timezone:    req.Timezone,
+		DisplayName:          req.DisplayName,
+		UnitPref:             req.UnitPref,
+		Timezone:             req.Timezone,
+		AIPlanningConsent:    req.AIPlanningConsent.Value,
+		SetAIPlanningConsent: req.AIPlanningConsent.Set,
 	})
 	if err != nil {
 		WriteDomainError(w, r, h.logger, err)
@@ -305,6 +330,7 @@ func (h *handlers) patchCoachProfile(w http.ResponseWriter, r *http.Request) {
 		Specialties      *[]string `json:"specialties"`
 		AcceptingClients *bool     `json:"accepting_clients"`
 		MaxClients       *int32    `json:"max_clients"`
+		AIInstructions   *string   `json:"ai_instructions"`
 	}
 	if err := DecodeJSON(w, r, &req); err != nil {
 		return
@@ -313,6 +339,7 @@ func (h *handlers) patchCoachProfile(w http.ResponseWriter, r *http.Request) {
 		Bio:              req.Bio,
 		AcceptingClients: req.AcceptingClients,
 		MaxClients:       req.MaxClients,
+		AIInstructions:   req.AIInstructions,
 	}
 	if req.Specialties != nil {
 		in.HasSpecialties = true

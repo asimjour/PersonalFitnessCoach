@@ -59,10 +59,13 @@ jobs:
             --allow-unauthenticated \
             --quiet
 
-      - name: Set PUBLIC_URL, optional SPOTTER_ADMIN_EMAILS, and smoke test /health
+      - name: Set PUBLIC_URL, optional SPOTTER_ADMIN_EMAILS & Gemini config, and smoke test /health
         env:
           WEB_PUBLIC_URL: ${{ vars.WEB_PUBLIC_URL }}
           SPOTTER_ADMIN_EMAILS: ${{ vars.SPOTTER_ADMIN_EMAILS }}
+          GEMINI_ENABLED: ${{ vars.GEMINI_ENABLED }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_LOCATION: ${{ vars.GEMINI_LOCATION }}
         run: |
           SERVICE_URL=$(gcloud run services describe "${SERVICE_NAME}" \
             --project="${GCP_PROJECT_ID}" \
@@ -73,6 +76,15 @@ jobs:
           ENV_UPDATE="^|^PUBLIC_URL=${EFFECTIVE_PUBLIC_URL}"
           if [[ -n "${SPOTTER_ADMIN_EMAILS}" ]]; then
             ENV_UPDATE="${ENV_UPDATE}|SPOTTER_ADMIN_EMAILS=${SPOTTER_ADMIN_EMAILS}"
+          fi
+          if [[ "${GEMINI_ENABLED}" == "1" || "${GEMINI_ENABLED}" == "true" ]]; then
+            ENV_UPDATE="${ENV_UPDATE}|GEMINI_ENABLED=1|GEMINI_PROJECT=${GCP_PROJECT_ID}"
+            if [[ -n "${GEMINI_MODEL}" ]]; then
+              ENV_UPDATE="${ENV_UPDATE}|GEMINI_MODEL=${GEMINI_MODEL}"
+            fi
+            if [[ -n "${GEMINI_LOCATION}" ]]; then
+              ENV_UPDATE="${ENV_UPDATE}|GEMINI_LOCATION=${GEMINI_LOCATION}"
+            fi
           fi
           gcloud run services update "${SERVICE_NAME}" \
             --project="${GCP_PROJECT_ID}" \

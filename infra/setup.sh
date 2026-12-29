@@ -46,6 +46,7 @@ gcloud services enable \
   firebase.googleapis.com \
   firebasehosting.googleapis.com \
   fcm.googleapis.com \
+  aiplatform.googleapis.com \
   --project="${PROJECT_ID}" \
   --quiet
 
@@ -232,7 +233,8 @@ fi
 for role in \
   roles/cloudsql.client \
   roles/secretmanager.secretAccessor \
-  roles/firebasecloudmessaging.admin; do
+  roles/firebasecloudmessaging.admin \
+  roles/aiplatform.user; do
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
     --member="serviceAccount:${API_SA_EMAIL}" \
     --role="${role}" \

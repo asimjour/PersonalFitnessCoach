@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { useUpdateMeMutation } from "../api/queries/me";
 import {
   useLinkProfileQuery,
   usePatchLinkProfileMutation,
@@ -33,8 +34,10 @@ export function MemberAboutMePage() {
   const profileQuery = useLinkProfileQuery(linkId, Boolean(linkId));
   const optionsQuery = useProfileOptionsQuery(Boolean(linkId));
   const patchMutation = usePatchLinkProfileMutation(linkId);
+  const updateMeMutation = useUpdateMeMutation();
 
   const [stepIndex, setStepIndex] = useState(0);
+  const [showConsentStep, setShowConsentStep] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [baseVersion, setBaseVersion] = useState(0);
 
@@ -184,6 +187,14 @@ export function MemberAboutMePage() {
     }
   };
 
+  const finishOrAskConsent = () => {
+    if (me?.actor.ai_planning_consent == null) {
+      setShowConsentStep(true);
+    } else {
+      navigate("/app", { replace: true });
+    }
+  };
+
   const handleNext = async () => {
     const payload = buildStepPayload();
     if (!payload) {
@@ -197,7 +208,7 @@ export function MemberAboutMePage() {
       if (stepIndex < INTAKE_STEPS.length - 1) {
         setStepIndex((i) => i + 1);
       } else {
-        navigate("/app", { replace: true });
+        finishOrAskConsent();
       }
     } catch {
       // Displayed via ErrorView below
@@ -209,9 +220,71 @@ export function MemberAboutMePage() {
     if (stepIndex < INTAKE_STEPS.length - 1) {
       setStepIndex((i) => i + 1);
     } else {
-      navigate("/app", { replace: true });
+      finishOrAskConsent();
     }
   };
+
+  const handleConsentChoice = async (allow: boolean) => {
+    try {
+      await updateMeMutation.mutateAsync({ ai_planning_consent: allow });
+      navigate("/app", { replace: true });
+    } catch {
+      // Displayed via ErrorView below
+    }
+  };
+
+  if (showConsentStep) {
+    return (
+      <div className={ui.stack}>
+        <div className={ui.rowBetween}>
+          <h1 className={ui.pageTitle}>About you</h1>
+          <button
+            type="button"
+            className={ui.secondaryButton}
+            onClick={() => navigate("/app", { replace: true })}
+          >
+            Later
+          </button>
+        </div>
+
+        <section className={ui.card} aria-labelledby="ai-consent-heading">
+          <h2 id="ai-consent-heading" className={ui.sectionTitle}>
+            AI-assisted planning
+          </h2>
+          <p style={{ margin: 0 }}>
+            Let your coach use AI (Google Gemini) to help draft your sessions from these answers?
+          </p>
+          <p className={ui.muted} style={{ margin: 0 }}>
+            Your coach always reviews and approves every session before you see it. You can change
+            this anytime in Me.
+          </p>
+
+          {updateMeMutation.error ? (
+            <ErrorView error={updateMeMutation.error} title="Could not save preference" />
+          ) : null}
+
+          <div className={ui.row}>
+            <button
+              type="button"
+              className={ui.primaryButton}
+              disabled={updateMeMutation.isPending}
+              onClick={() => void handleConsentChoice(true)}
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              className={ui.secondaryButton}
+              disabled={updateMeMutation.isPending}
+              onClick={() => void handleConsentChoice(false)}
+            >
+              No
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className={ui.stack}>

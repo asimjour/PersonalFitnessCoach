@@ -48,6 +48,7 @@ WHERE e.txid < pg_snapshot_xmin(pg_current_snapshot())
       e.coach_client_id IS NOT NULL
       AND cc.client_id = $1::uuid
       AND e.type NOT LIKE 'draft.%'
+      AND e.type NOT LIKE 'proposal.%'
       AND e.type NOT LIKE 'escalation.%'
       AND e.type NOT IN ('queue.low', 'client.inactive')
       AND NOT (e.type = 'session.created' AND COALESCE((e.payload->>'visible')::boolean, false) = false)
@@ -224,6 +225,7 @@ WHERE e.txid < pg_snapshot_xmin(pg_current_snapshot())
       e.coach_client_id IS NOT NULL
       AND cc.client_id = $6::uuid
       AND e.type NOT LIKE 'draft.%'
+      AND e.type NOT LIKE 'proposal.%'
       AND e.type NOT LIKE 'escalation.%'
       AND e.type NOT IN ('queue.low', 'client.inactive')
       AND NOT (e.type = 'session.created' AND COALESCE((e.payload->>'visible')::boolean, false) = false)

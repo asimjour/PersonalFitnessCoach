@@ -11,20 +11,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
-// Service implements actor, device, and admin business rules (R-A4, R-R1 to R-R4, R-IM4).
+// Service implements actor, device, and admin business rules (R-A4, R-R1 to R-R4, R-IM4, R-AI10).
 type Service struct {
 	pool         *pgxpool.Pool
 	clock        clock.Clock
 	controllable *clock.Controllable
 	store        storage.Store
+	dispatcher   *events.Dispatcher
 }
 
 // NewService creates an actors domain service. controllable may be nil when disabled.
@@ -41,28 +44,36 @@ func (s *Service) SetStore(store storage.Store) {
 	s.store = store
 }
 
-// ActorView is the public representation of an actor.
-type ActorView struct {
-	ID           string     `json:"id"`
-	Kind         string     `json:"kind"`
-	Role         string     `json:"role"`
-	DisplayName  string     `json:"display_name"`
-	Email        string     `json:"email"`
-	PhotoURL     string     `json:"photo_url"`
-	UnitPref     string     `json:"unit_pref"`
-	Timezone     string     `json:"timezone"`
-	LastActiveAt *time.Time `json:"last_active_at"`
-	CreatedAt    time.Time  `json:"created_at"`
+// SetDispatcher attaches the event dispatcher so consent withdrawal notifies subscribers (R-AI10).
+func (s *Service) SetDispatcher(d *events.Dispatcher) {
+	s.dispatcher = d
 }
 
-// CoachProfileView is the public representation of a coach profile.
+// ActorView is the public representation of an actor.
+type ActorView struct {
+	ID                string     `json:"id"`
+	Kind              string     `json:"kind"`
+	Role              string     `json:"role"`
+	DisplayName       string     `json:"display_name"`
+	Email             string     `json:"email"`
+	PhotoURL          string     `json:"photo_url"`
+	UnitPref          string     `json:"unit_pref"`
+	Timezone          string     `json:"timezone"`
+	AIPlanningConsent *bool      `json:"ai_planning_consent"`
+	LastActiveAt      *time.Time `json:"last_active_at"`
+	CreatedAt         time.Time  `json:"created_at"`
+}
+
+// CoachProfileView is the coach-facing representation of a coach profile (never returned to members, R-AI4).
 type CoachProfileView struct {
-	ActorID          string   `json:"actor_id"`
-	Bio              string   `json:"bio"`
-	Specialties      []string `json:"specialties"`
-	AcceptingClients bool     `json:"accepting_clients"`
-	MaxClients       int32    `json:"max_clients"`
-	SupervisorID     *string  `json:"supervisor_id"`
+	ActorID               string   `json:"actor_id"`
+	Bio                   string   `json:"bio"`
+	Specialties           []string `json:"specialties"`
+	AcceptingClients      bool     `json:"accepting_clients"`
+	MaxClients            int32    `json:"max_clients"`
+	SupervisorID          *string  `json:"supervisor_id"`
+	AIInstructions        string   `json:"ai_instructions"`
+	DefaultAIInstructions string   `json:"default_ai_instructions"`
 }
 
 // LinkView represents a coaching link with hydrated coach and client actors.
@@ -98,9 +109,11 @@ type CreatedAgent struct {
 
 // PatchMeInput holds optional fields editable by a human actor on PATCH /v1/me.
 type PatchMeInput struct {
-	DisplayName *string
-	UnitPref    *string
-	Timezone    *string
+	DisplayName          *string
+	UnitPref             *string
+	Timezone             *string
+	AIPlanningConsent    *bool
+	SetAIPlanningConsent bool
 }
 
 // CreateAgentInput holds parameters for POST /v1/admin/agents.
@@ -144,16 +157,17 @@ func ToActorView(a db.Actor) ActorView {
 // to hourly-cached signed GET URLs when store is provided (R-IM4).
 func ToActorViewWithStore(ctx context.Context, store storage.Store, clk clock.Clock, a db.Actor) ActorView {
 	return ActorView{
-		ID:           db.UUIDString(a.ID),
-		Kind:         string(a.Kind),
-		Role:         string(a.Role),
-		DisplayName:  a.DisplayName,
-		Email:        a.Email,
-		PhotoURL:     images.ResolveActorPhotoURL(ctx, store, clk, a.PhotoImageID, a.PhotoCustom, a.PhotoUrl),
-		UnitPref:     string(a.UnitPref),
-		Timezone:     a.Timezone,
-		LastActiveAt: db.TimePtr(a.LastActiveAt),
-		CreatedAt:    a.CreatedAt.Time.UTC(),
+		ID:                db.UUIDString(a.ID),
+		Kind:              string(a.Kind),
+		Role:              string(a.Role),
+		DisplayName:       a.DisplayName,
+		Email:             a.Email,
+		PhotoURL:          images.ResolveActorPhotoURL(ctx, store, clk, a.PhotoImageID, a.PhotoCustom, a.PhotoUrl),
+		UnitPref:          string(a.UnitPref),
+		Timezone:          a.Timezone,
+		AIPlanningConsent: db.BoolPtr(a.AiPlanningConsent),
+		LastActiveAt:      db.TimePtr(a.LastActiveAt),
+		CreatedAt:         a.CreatedAt.Time.UTC(),
 	}
 }
 
@@ -173,12 +187,14 @@ func ToCoachProfileView(cp db.CoachProfile) CoachProfileView {
 		specs = []string{}
 	}
 	return CoachProfileView{
-		ActorID:          db.UUIDString(cp.ActorID),
-		Bio:              cp.Bio,
-		Specialties:      specs,
-		AcceptingClients: cp.AcceptingClients,
-		MaxClients:       cp.MaxClients,
-		SupervisorID:     supID,
+		ActorID:               db.UUIDString(cp.ActorID),
+		Bio:                   cp.Bio,
+		Specialties:           specs,
+		AcceptingClients:      cp.AcceptingClients,
+		MaxClients:            cp.MaxClients,
+		SupervisorID:          supID,
+		AIInstructions:        cp.AiInstructions,
+		DefaultAIInstructions: ai.DefaultCoachInstructions,
 	}
 }
 
@@ -264,9 +280,58 @@ func (s *Service) PatchMe(ctx context.Context, caller db.Actor, in PatchMeInput)
 		params.Timezone = pgtype.Text{String: tz, Valid: true}
 	}
 
-	updated, err := db.New(s.pool).UpdateActorMe(ctx, params)
+	setConsent := in.SetAIPlanningConsent || in.AIPlanningConsent != nil
+	if setConsent {
+		params.SetAiPlanningConsent = true
+		params.AiPlanningConsent = db.NullableBool(in.AIPlanningConsent)
+	}
+	consentWithdrawn := setConsent && (in.AIPlanningConsent == nil || !*in.AIPlanningConsent)
+
+	var updated db.Actor
+	var emitted []db.InsertEventRow
+
+	err := db.InTx(ctx, s.pool, func(q *db.Queries) error {
+		var txErr error
+		updated, txErr = q.UpdateActorMe(ctx, params)
+		if txErr != nil {
+			return fmt.Errorf("update actor: %w", txErr)
+		}
+
+		// R-AI10: withdrawing consent (setting ai_planning_consent to false or null) deletes open proposals
+		// (including ai_context) on the member's active link in the same transaction and emits proposal.discarded.
+		if consentWithdrawn {
+			link, linkErr := q.GetActiveLinkByClient(ctx, caller.ID)
+			if linkErr != nil && !errors.Is(linkErr, pgx.ErrNoRows) {
+				return fmt.Errorf("load active link on consent withdrawal: %w", linkErr)
+			}
+			if linkErr == nil {
+				deletedIDs, delErr := q.DeleteOpenProposalsByLink(ctx, link.ID)
+				if delErr != nil {
+					return fmt.Errorf("delete open proposals on consent withdrawal: %w", delErr)
+				}
+				for _, propID := range deletedIDs {
+					ev, evErr := events.Append(ctx, q, s.clock, events.NewEvent{
+						Type:        events.TypeProposalDiscarded,
+						LinkID:      link.ID,
+						ActorID:     caller.ID,
+						SubjectType: "session",
+						SubjectID:   propID,
+						Payload:     map[string]any{"reason": "consent_withdrawn"},
+					})
+					if evErr != nil {
+						return evErr
+					}
+					emitted = append(emitted, ev)
+				}
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return MeView{}, fmt.Errorf("update actor: %w", err)
+		return MeView{}, err
+	}
+	if s.dispatcher != nil && len(emitted) > 0 {
+		s.dispatcher.Dispatch(ctx, emitted)
 	}
 	return s.GetMe(ctx, updated)
 }

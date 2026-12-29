@@ -19,13 +19,16 @@ export function MePage() {
   const [displayName, setDisplayName] = useState(me?.actor.display_name ?? "");
   const [unitPref, setUnitPref] = useState<"kg" | "lb">(me?.actor.unit_pref ?? "kg");
   const [timezone, setTimezone] = useState(me?.actor.timezone ?? "UTC");
+  const [aiConsent, setAiConsent] = useState(me?.actor.ai_planning_consent === true);
   const [saved, setSaved] = useState(false);
+  const [consentNotice, setConsentNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (me) {
       setDisplayName(me.actor.display_name);
       setUnitPref(me.actor.unit_pref);
       setTimezone(me.actor.timezone);
+      setAiConsent(me.actor.ai_planning_consent === true);
     }
   }, [me]);
 
@@ -188,6 +191,48 @@ export function MePage() {
             </button>
           </div>
         </form>
+      </section>
+
+      <section className={ui.card} aria-labelledby="ai-planning-consent-heading">
+        <h2 id="ai-planning-consent-heading" className={ui.sectionTitle}>
+          AI-assisted planning
+        </h2>
+        <p className={ui.muted} style={{ margin: 0 }}>
+          Choose whether your human coach can use AI (Google Gemini) to help draft your workout
+          sessions from your profile and workout history. Your coach always reviews sessions before
+          you see them.
+        </p>
+        <label className={ui.checkboxLabel}>
+          <input
+            id="me-ai-consent"
+            type="checkbox"
+            className={ui.checkbox}
+            checked={aiConsent}
+            disabled={updateMe.isPending}
+            onChange={(e) => {
+              const prev = aiConsent;
+              const next = e.target.checked;
+              setAiConsent(next);
+              setConsentNotice(null);
+              void updateMe
+                .mutateAsync({ ai_planning_consent: next })
+                .then(() => {
+                  setConsentNotice(
+                    next ? "AI-assisted planning allowed." : "AI-assisted planning turned off.",
+                  );
+                })
+                .catch(() => {
+                  setAiConsent(prev);
+                });
+            }}
+          />
+          Let my coach use AI (Google Gemini) to help draft my sessions
+        </label>
+        {consentNotice && (
+          <p className={ui.bannerSuccess} role="status">
+            {consentNotice}
+          </p>
+        )}
       </section>
 
       {me?.link && (

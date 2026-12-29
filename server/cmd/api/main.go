@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/config"
@@ -86,18 +87,35 @@ func run(logger *slog.Logger) error {
 		store = localStore
 	}
 
+	var proposer ai.Proposer = ai.NewFakeProposer()
+	if cfg.GeminiEnabled {
+		proposer, err = ai.NewVertexProposer(ctx, cfg.GeminiProject, cfg.GeminiLocation, cfg.GeminiModel)
+		if err != nil {
+			return err
+		}
+		logger.Info("ai session proposals enabled via vertex ai",
+			"model", cfg.GeminiModel,
+			"location", cfg.GeminiLocation,
+		)
+	} else {
+		logger.Info("ai session proposals using deterministic fake proposer (GEMINI_ENABLED=0)")
+	}
+
 	router := httpapi.NewRouter(httpapi.Dependencies{
-		Pool:              pool,
-		Clock:             clk,
-		ControllableClock: ctrlClock,
-		Authenticator:     authenticator,
-		Notifier:          notifier,
-		Store:             store,
-		LocalStorage:      localStore,
-		Logger:            logger,
-		Version:           cfg.Version,
-		PublicURL:         cfg.PublicURL,
-		TickSecret:        cfg.TickSecret,
+		Pool:                        pool,
+		Clock:                       clk,
+		ControllableClock:           ctrlClock,
+		Authenticator:               authenticator,
+		Notifier:                    notifier,
+		Store:                       store,
+		LocalStorage:                localStore,
+		Logger:                      logger,
+		Version:                     cfg.Version,
+		PublicURL:                   cfg.PublicURL,
+		TickSecret:                  cfg.TickSecret,
+		Proposer:                    proposer,
+		AIMaxOpenProposals:          cfg.AIMaxOpenProposals,
+		AIMaxDailyProposalsPerCoach: cfg.AIMaxDailyProposalsPerCoach,
 	})
 
 	srv := &http.Server{

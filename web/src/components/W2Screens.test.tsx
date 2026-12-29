@@ -264,11 +264,20 @@ describe("W2 Member & Coach screens", () => {
         } satisfies components["schemas"]["ProfileVersion"]),
       ),
       http.get(`${BASE}/v1/exercises`, () => HttpResponse.json({ items: [], next_cursor: null })),
-      http.get(`${BASE}/v1/links/${LINK_ID}/sessions`, () =>
+      http.get(`${BASE}/v1/links/${LINK_ID}/ai-instructions`, () =>
         HttpResponse.json({
-          items: [sampleSession],
-        } satisfies components["schemas"]["SessionList"]),
+          text: "",
+          updated_at: null,
+          updated_by: null,
+          updated_by_name: "",
+        } satisfies components["schemas"]["LinkAIInstructions"]),
       ),
+      http.get(`${BASE}/v1/links/${LINK_ID}/sessions`, ({ request }) => {
+        const status = new URL(request.url).searchParams.get("status");
+        return HttpResponse.json({
+          items: status === "proposed" ? [] : [sampleSession],
+        } satisfies components["schemas"]["SessionList"]);
+      }),
     );
 
     renderAt(`/coach/clients/${LINK_ID}`);

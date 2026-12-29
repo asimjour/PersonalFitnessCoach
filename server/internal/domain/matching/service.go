@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -149,6 +150,15 @@ type PatchCoachProfileInput struct {
 	HasSpecialties   bool
 	AcceptingClients *bool
 	MaxClients       *int32
+	AIInstructions   *string
+}
+
+// LinkAIInstructionsView holds coach-only AI instructions for a specific coaching link (R-AI3, R-AI4, R-AI8).
+type LinkAIInstructionsView struct {
+	Text          string     `json:"text"`
+	UpdatedAt     *time.Time `json:"updated_at"`
+	UpdatedBy     *string    `json:"updated_by"`
+	UpdatedByName string     `json:"updated_by_name"`
 }
 
 // ListCoaches lists coaches eligible to take new clients (R-M1).
@@ -362,6 +372,11 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
 			endedLinkID = ended.ID
+			discardEvs, txErr := discardOpenProposalsOnLinkEndTx(ctx, q, s.clock, ended.ID, caller.ID)
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, discardEvs...)
 			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 				Type:        events.TypeLinkEnded,
 				LinkID:      ended.ID,
@@ -456,6 +471,13 @@ func (s *Service) PatchCoachProfile(ctx context.Context, caller db.Actor, in Pat
 			return actors.CoachProfileView{}, domain.ValidationError("max_clients", "must be >= 0")
 		}
 		params.MaxClients = pgtype.Int4{Int32: *in.MaxClients, Valid: true}
+	}
+	if in.AIInstructions != nil {
+		trimmed := strings.TrimSpace(*in.AIInstructions)
+		if utf8.RuneCountInString(trimmed) > 4000 {
+			return actors.CoachProfileView{}, domain.ValidationError("ai_instructions", "must be at most 4000 characters")
+		}
+		params.AiInstructions = pgtype.Text{String: trimmed, Valid: true}
 	}
 
 	updated, err := db.New(s.pool).UpdateCoachProfile(ctx, params)
@@ -576,16 +598,17 @@ func (s *Service) ListClients(ctx context.Context, caller db.Actor, cursor strin
 		items = append(items, ClientSummary{
 			LinkID: linkIDStr,
 			Client: actors.ActorView{
-				ID:           clientIDStr,
-				Kind:         string(r.ClientKind),
-				Role:         string(r.ClientRole),
-				DisplayName:  r.ClientDisplayName,
-				Email:        r.ClientEmail,
-				PhotoURL:     images.ResolveActorPhotoURL(ctx, s.store, s.clock, r.ClientPhotoImageID, r.ClientPhotoCustom, r.ClientPhotoUrl),
-				UnitPref:     string(r.ClientUnitPref),
-				Timezone:     r.ClientTimezone,
-				LastActiveAt: lastActive,
-				CreatedAt:    r.ClientCreatedAt.Time.UTC(),
+				ID:                clientIDStr,
+				Kind:              string(r.ClientKind),
+				Role:              string(r.ClientRole),
+				DisplayName:       r.ClientDisplayName,
+				Email:             r.ClientEmail,
+				PhotoURL:          images.ResolveActorPhotoURL(ctx, s.store, s.clock, r.ClientPhotoImageID, r.ClientPhotoCustom, r.ClientPhotoUrl),
+				UnitPref:          string(r.ClientUnitPref),
+				Timezone:          r.ClientTimezone,
+				AIPlanningConsent: db.BoolPtr(r.ClientAiPlanningConsent),
+				LastActiveAt:      lastActive,
+				CreatedAt:         r.ClientCreatedAt.Time.UTC(),
 			},
 			Coach: ClientCoachRef{
 				ID:          db.UUIDString(r.CoachID),
@@ -625,6 +648,88 @@ func (s *Service) GetLink(ctx context.Context, caller db.Actor, linkIDStr string
 		return actors.LinkView{}, fmt.Errorf("load link client: %w", err)
 	}
 	return s.toLinkView(ctx, res.Link, coach, client), nil
+}
+
+// GetLinkAIInstructions returns coach-only AI instructions for a link (R-AI4, R-AI8).
+func (s *Service) GetLinkAIInstructions(ctx context.Context, caller db.Actor, linkIDStr string) (LinkAIInstructionsView, error) {
+	linkID, err := db.ParseUUID(linkIDStr)
+	if err != nil {
+		return LinkAIInstructionsView{}, domain.ErrNotFound
+	}
+	q := db.New(s.pool)
+	res, err := access.Check(ctx, q, caller, linkID, access.ActionReadLink)
+	if err != nil {
+		return LinkAIInstructionsView{}, err
+	}
+	// R-AI4: members never see link AI instructions; R-AI8: human coach (or admin) only.
+	if res.Relation == access.RelationClient {
+		return LinkAIInstructionsView{}, domain.ErrNotFound
+	}
+	if res.Relation != access.RelationAdmin && (res.Relation != access.RelationCoach || caller.Kind != db.ActorKindHuman) {
+		return LinkAIInstructionsView{}, fmt.Errorf("%w: only the human coach can read client AI instructions", domain.ErrForbidden)
+	}
+	row, err := q.GetLinkAIInstructions(ctx, linkID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return LinkAIInstructionsView{}, domain.ErrNotFound
+		}
+		return LinkAIInstructionsView{}, fmt.Errorf("load link ai instructions: %w", err)
+	}
+	var updatedBy *string
+	if row.AiInstructionsUpdatedBy.Valid {
+		u := db.UUIDString(row.AiInstructionsUpdatedBy)
+		updatedBy = &u
+	}
+	return LinkAIInstructionsView{
+		Text:          row.AiInstructions,
+		UpdatedAt:     db.TimePtr(row.AiInstructionsUpdatedAt),
+		UpdatedBy:     updatedBy,
+		UpdatedByName: row.UpdatedByName,
+	}, nil
+}
+
+// UpdateLinkAIInstructions sets coach-only AI instructions for an active link (R-AI3, R-AI4, R-AI8).
+func (s *Service) UpdateLinkAIInstructions(ctx context.Context, caller db.Actor, linkIDStr, text string) (LinkAIInstructionsView, error) {
+	linkID, err := db.ParseUUID(linkIDStr)
+	if err != nil {
+		return LinkAIInstructionsView{}, domain.ErrNotFound
+	}
+	trimmed := strings.TrimSpace(text)
+	if utf8.RuneCountInString(trimmed) > 4000 {
+		return LinkAIInstructionsView{}, domain.ValidationError("text", "must be at most 4000 characters")
+	}
+
+	q := db.New(s.pool)
+	res, err := access.Check(ctx, q, caller, linkID, access.ActionReadLink)
+	if err != nil {
+		return LinkAIInstructionsView{}, err
+	}
+	if res.Relation == access.RelationClient {
+		return LinkAIInstructionsView{}, domain.ErrNotFound
+	}
+	if res.Relation != access.RelationCoach || caller.Kind != db.ActorKindHuman {
+		return LinkAIInstructionsView{}, fmt.Errorf("%w: only the human coach can update client AI instructions", domain.ErrForbidden)
+	}
+	if res.Link.Status != db.LinkStatusActive {
+		return LinkAIInstructionsView{}, fmt.Errorf("%w: coaching link has ended", domain.ErrForbidden)
+	}
+
+	now := s.clock.Now().UTC()
+	if _, err := q.UpdateLinkAIInstructions(ctx, db.UpdateLinkAIInstructionsParams{
+		ID:                      linkID,
+		AiInstructions:          trimmed,
+		AiInstructionsUpdatedAt: db.Timestamptz(now),
+		AiInstructionsUpdatedBy: caller.ID,
+	}); err != nil {
+		return LinkAIInstructionsView{}, fmt.Errorf("update link ai instructions: %w", err)
+	}
+	uid := db.UUIDString(caller.ID)
+	return LinkAIInstructionsView{
+		Text:          trimmed,
+		UpdatedAt:     &now,
+		UpdatedBy:     &uid,
+		UpdatedByName: caller.DisplayName,
+	}, nil
 }
 
 // CreateInvitation generates a single-use 14-day invitation token for a coach (R-M3).
@@ -835,6 +940,11 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
 			endedLinkID = ended.ID
+			discardEvs, txErr := discardOpenProposalsOnLinkEndTx(ctx, q, s.clock, ended.ID, caller.ID)
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, discardEvs...)
 			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 				Type:        events.TypeLinkEnded,
 				LinkID:      ended.ID,
@@ -924,4 +1034,35 @@ func (s *Service) toLinkView(ctx context.Context, link db.CoachClient, coach, cl
 		StartedAt: link.StartedAt.Time.UTC(),
 		EndedAt:   db.TimePtr(link.EndedAt),
 	}
+}
+
+// discardOpenProposalsOnLinkEndTx deletes any open AI proposals (including ai_context) for an ended link
+// inside the link-ending transaction and emits proposal.discarded for each (R-AI10).
+func discardOpenProposalsOnLinkEndTx(
+	ctx context.Context,
+	q *db.Queries,
+	clk clock.Clock,
+	linkID pgtype.UUID,
+	actorID pgtype.UUID,
+) ([]db.InsertEventRow, error) {
+	deletedIDs, err := q.DeleteOpenProposalsByLink(ctx, linkID)
+	if err != nil {
+		return nil, fmt.Errorf("delete open proposals for ended link: %w", err)
+	}
+	emitted := make([]db.InsertEventRow, 0, len(deletedIDs))
+	for _, propID := range deletedIDs {
+		ev, err := events.Append(ctx, q, clk, events.NewEvent{
+			Type:        events.TypeProposalDiscarded,
+			LinkID:      linkID,
+			ActorID:     actorID,
+			SubjectType: "session",
+			SubjectID:   propID,
+			Payload:     map[string]any{"reason": "link_ended"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		emitted = append(emitted, ev)
+	}
+	return emitted, nil
 }

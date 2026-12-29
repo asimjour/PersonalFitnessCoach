@@ -13,7 +13,7 @@ The `events` table is an append-only log of every state change. It serves:
 - **EV-3** Events are never updated or deleted.
 
 ## 6.3 Reading: `GET /v1/events`
-- **EV-4 Visibility.** A caller receives events whose `coach_client_id` is in a link where their relation (R-X3) is not `none`, plus actor-level events about themselves. Clients never receive `draft.*` events, events about hidden sessions, or escalation details (they get the system message instead). Admins receive everything.
+- **EV-4 Visibility.** A caller receives events whose `coach_client_id` is in a link where their relation (R-X3) is not `none`, plus actor-level events about themselves. Clients never receive `draft.*` events, `proposal.*` events (R-AI11), events about hidden sessions, or escalation details (they get the system message instead). Admins receive everything.
 - **EV-5 Ordering and the no-gap guarantee.** Event ids are assigned before commit, so ids can commit out of order. To never skip an event:
   - Return only events whose `txid < pg_snapshot_xmin(pg_current_snapshot())` (their transaction and all older ones have finished).
   - Order by `(txid, id)`. The cursor encodes the last `(txid, id)` returned (opaque base64 string).
@@ -51,6 +51,10 @@ The `events` table is an append-only log of every state change. It serves:
 | `queue.low` | link | `{queued_count}` | coach side |
 | `client.inactive` | link | `{last_active_at}` | coach side |
 | `briefing.ready` | actor (the coach) | `{}` | that coach |
+| `proposal.created` | session | `{}` | — (coach side only, R-AI11) |
+| `proposal.regenerated` | session | `{}` | — (coach side only, R-AI11) |
+| `proposal.discarded` | session | `{}` | — (coach side only, R-AI11) |
+| `proposal.accepted` | session | `{visible}` | — (coach side only; `session.created` notifies client if visible, R-AI11) |
 
 "Coach side" = the coach if human, the supervisor if the coach is an AI coach. Agents never get push notifications; they read the feed. "The other side" = the client if a coach-side actor wrote, otherwise the coach side.
 

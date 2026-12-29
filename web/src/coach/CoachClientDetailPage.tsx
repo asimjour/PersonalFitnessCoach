@@ -67,6 +67,8 @@ export function CoachClientDetailPage() {
   }
 
   const isSupervised = link.coach.kind === "agent" && me?.actor.id !== link.coach.id;
+  const canManageProposals =
+    me?.actor.kind === "human" && me.actor.id === link.coach.id && link.status === "active";
 
   return (
     <div className={ui.stack}>
@@ -108,7 +110,15 @@ export function CoachClientDetailPage() {
         ))}
       </nav>
 
-      {tab === "queue" && <CoachQueueTab linkId={link.id} unit={unit} timezone={timezone} />}
+      {tab === "queue" && (
+        <CoachQueueTab
+          linkId={link.id}
+          unit={unit}
+          timezone={timezone}
+          canManageProposals={canManageProposals}
+          clientConsent={link.client.ai_planning_consent}
+        />
+      )}
       {tab === "history" && <HistoryList linkId={link.id} unit={unit} timezone={timezone} />}
       {tab === "progress" && <ProgressView linkId={link.id} unit={unit} />}
       {tab === "profile" && (

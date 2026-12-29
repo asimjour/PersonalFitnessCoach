@@ -539,6 +539,7 @@ const (
 	SessionStatusQueued    SessionStatus = "queued"
 	SessionStatusCompleted SessionStatus = "completed"
 	SessionStatusSkipped   SessionStatus = "skipped"
+	SessionStatusProposed  SessionStatus = "proposed"
 )
 
 func (e *SessionStatus) Scan(src interface{}) error {
@@ -722,6 +723,14 @@ type Actor struct {
 	LastBriefingDate  pgtype.Date
 	PhotoImageID      pgtype.UUID
 	PhotoCustom       bool
+	AiPlanningConsent pgtype.Bool
+}
+
+type AiProposalUsage struct {
+	ID            pgtype.UUID
+	CoachID       pgtype.UUID
+	CoachClientID pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
 }
 
 type ApiKey struct {
@@ -785,17 +794,20 @@ type ClockOffset struct {
 }
 
 type CoachClient struct {
-	ID                pgtype.UUID
-	CoachID           pgtype.UUID
-	ClientID          pgtype.UUID
-	Status            LinkStatus
-	Source            LinkSource
-	StartedAt         pgtype.Timestamptz
-	EndedAt           pgtype.Timestamptz
-	LowQueueAlerted   bool
-	InactiveAlertedAt pgtype.Timestamptz
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
+	ID                      pgtype.UUID
+	CoachID                 pgtype.UUID
+	ClientID                pgtype.UUID
+	Status                  LinkStatus
+	Source                  LinkSource
+	StartedAt               pgtype.Timestamptz
+	EndedAt                 pgtype.Timestamptz
+	LowQueueAlerted         bool
+	InactiveAlertedAt       pgtype.Timestamptz
+	CreatedAt               pgtype.Timestamptz
+	UpdatedAt               pgtype.Timestamptz
+	AiInstructions          string
+	AiInstructionsUpdatedAt pgtype.Timestamptz
+	AiInstructionsUpdatedBy pgtype.UUID
 }
 
 type CoachProfile struct {
@@ -807,6 +819,7 @@ type CoachProfile struct {
 	SupervisorID     pgtype.UUID
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	AiInstructions   string
 }
 
 type Device struct {
@@ -961,6 +974,10 @@ type PlanSession struct {
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
 	RevealedNotifiedAt   pgtype.Timestamptz
+	AiRationale          string
+	AiModel              string
+	AiContext            []byte
+	AiRequestedBy        pgtype.UUID
 }
 
 type SessionLog struct {

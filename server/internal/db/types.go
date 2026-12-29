@@ -92,3 +92,20 @@ func NullableInt4(v *int32) pgtype.Int4 {
 	}
 	return pgtype.Int4{Int32: *v, Valid: true}
 }
+
+// BoolPtr converts a pgtype.Bool to an optional *bool.
+func BoolPtr(b pgtype.Bool) *bool {
+	if !b.Valid {
+		return nil
+	}
+	v := b.Bool
+	return &v
+}
+
+// NullableBool converts an optional *bool to pgtype.Bool.
+func NullableBool(v *bool) pgtype.Bool {
+	if v == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *v, Valid: true}
+}

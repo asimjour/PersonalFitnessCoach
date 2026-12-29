@@ -24,6 +24,9 @@ func TestLoad(t *testing.T) {
 				if cfg.PublicURL != "http://localhost:5173" {
 					t.Fatalf("unexpected PublicURL: %q", cfg.PublicURL)
 				}
+				if cfg.GeminiModel != "gemini-3.8-flash" || cfg.GeminiLocation != "us" {
+					t.Fatalf("unexpected Gemini defaults: model=%q location=%q", cfg.GeminiModel, cfg.GeminiLocation)
+				}
 			},
 		},
 		{

@@ -77,7 +77,7 @@ test("J-10 & J-10b & J-10c Guided About me flow, resume at step 4, coach brief +
     // J-10b partial check: Coach Clients list marks member as "Profile incomplete".
     await signInDevUI(coachPage, coachUid, coachEmail, coachName);
     await expect(coachPage).toHaveURL(/\/coach$/);
-    await coachPage.getByRole("link", { name: "Clients" }).click();
+    await coachPage.getByRole("link", { name: "Clients", exact: true }).click();
     const amirRow = coachPage.locator("tr", { hasText: memberName });
     await expect(amirRow).toBeVisible();
     await expect(amirRow.getByText("Profile incomplete")).toBeVisible();
@@ -110,6 +110,11 @@ test("J-10 & J-10b & J-10c Guided About me flow, resume at step 4, coach brief +
     await memberPage.getByLabel("Preferred training schedule").fill("Mon/Wed/Fri 7am");
     await memberPage.getByLabel("Training preferences").fill("Prefer compound lifts");
     await memberPage.getByRole("button", { name: "Finish" }).click();
+
+    await expect(
+      memberPage.getByText(/Let your coach use AI \(Google Gemini\) to help draft your sessions/i),
+    ).toBeVisible();
+    await memberPage.getByRole("button", { name: "Yes" }).click();
 
     await expect(memberPage).toHaveURL(/\/app$/);
     await expect(memberPage.getByText(/Finish your profile/)).toHaveCount(0);

@@ -37,6 +37,10 @@ SET display_name        = COALESCE(sqlc.narg('display_name'), display_name),
     display_name_custom = CASE WHEN sqlc.narg('display_name') IS NOT NULL THEN true ELSE display_name_custom END,
     unit_pref           = COALESCE(sqlc.narg('unit_pref'), unit_pref),
     timezone            = COALESCE(sqlc.narg('timezone'), timezone),
+    ai_planning_consent = CASE
+      WHEN sqlc.arg('set_ai_planning_consent')::boolean THEN sqlc.narg('ai_planning_consent')
+      ELSE ai_planning_consent
+    END,
     updated_at          = $2
 WHERE id = $1
 RETURNING *;

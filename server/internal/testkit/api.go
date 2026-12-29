@@ -21,6 +21,7 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/auth"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
@@ -69,20 +70,30 @@ func (r *Response) DecodeJSON(t *testing.T, dst any) {
 	}
 }
 
+// APIOptions configures optional overrides for NewAPIWithOptions.
+type APIOptions struct {
+	ControllableClock           bool
+	Proposer                    ai.Proposer
+	AIMaxOpenProposals          int
+	AIMaxDailyProposalsPerCoach int
+	TimeoutFunc                 httpapi.TimeoutFunc
+}
+
 // NewAPI constructs an isolated API test harness with a migrated Postgres DB,
 // fake clock, dev auth verifier, and OpenAPI validator wired against api/openapi.yaml.
 func NewAPI(t *testing.T) *API {
 	t.Helper()
-	return newAPI(t, false)
+	return NewAPIWithOptions(t, APIOptions{})
 }
 
 // NewAPIWithControllableClock constructs an API test harness with the DB-backed controllable clock enabled.
 func NewAPIWithControllableClock(t *testing.T) *API {
 	t.Helper()
-	return newAPI(t, true)
+	return NewAPIWithOptions(t, APIOptions{ControllableClock: true})
 }
 
-func newAPI(t *testing.T, enableControllableClock bool) *API {
+// NewAPIWithOptions constructs an isolated API test harness with custom test options.
+func NewAPIWithOptions(t *testing.T, opts APIOptions) *API {
 	t.Helper()
 	pool := NewDB(t)
 	fakeClk := clock.NewFake(time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC))
@@ -90,7 +101,7 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 
 	var clk clock.Clock = fakeClk
 	var ctrl *clock.Controllable
-	if enableControllableClock {
+	if opts.ControllableClock {
 		ctrl = clock.NewControllable(fakeClk, pool, logger)
 		clk = ctrl
 	}
@@ -103,18 +114,22 @@ func newAPI(t *testing.T, enableControllableClock bool) *API {
 	const testTickSecret = "test-tick-secret"
 	authenticator := auth.NewAuthenticator(pool, clk, auth.DevVerifier{}, []string{"admin@example.com"})
 	handler := httpapi.NewRouter(httpapi.Dependencies{
-		Pool:              pool,
-		Clock:             clk,
-		ControllableClock: ctrl,
-		Authenticator:     authenticator,
-		Notifier:          recorder,
-		Store:             localStore,
-		LocalStorage:      localStore,
-		Logger:            logger,
-		Version:           "test",
-		PublicURL:         "https://spotter.test",
-		TickSecret:        testTickSecret,
-		RateLimitBurst:    10000,
+		Pool:                        pool,
+		Clock:                       clk,
+		ControllableClock:           ctrl,
+		Authenticator:               authenticator,
+		Notifier:                    recorder,
+		Store:                       localStore,
+		LocalStorage:                localStore,
+		Logger:                      logger,
+		Version:                     "test",
+		PublicURL:                   "https://spotter.test",
+		TickSecret:                  testTickSecret,
+		RateLimitBurst:              10000,
+		Proposer:                    opts.Proposer,
+		AIMaxOpenProposals:          opts.AIMaxOpenProposals,
+		AIMaxDailyProposalsPerCoach: opts.AIMaxDailyProposalsPerCoach,
+		TimeoutFunc:                 opts.TimeoutFunc,
 	})
 	api := NewAPIWithHandler(t, pool, fakeClk, handler)
 	localStore.SetBaseURL(api.Server.URL)
