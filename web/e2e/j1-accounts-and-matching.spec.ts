@@ -75,7 +75,7 @@ test("J-1 Join by picking: coach updates profile, member sets lb and picks coach
     await expectAccessible(memberPage, "Member Today after picking coach (J-1)");
 
     // 3. Coach Sara sees Amir in her Clients list.
-    await coachPage.getByRole("link", { name: "Clients" }).click();
+    await coachPage.getByRole("link", { name: "Clients", exact: true }).click();
     await expect(coachPage).toHaveURL(/\/coach\/clients$/);
     await expect(coachPage.getByRole("cell", { name: new RegExp(amirName) })).toBeVisible();
     await expectAccessible(coachPage, "Coach Clients list (J-1)");
