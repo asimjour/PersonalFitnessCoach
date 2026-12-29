@@ -16,6 +16,7 @@ UPDATE plan_sessions
 SET status      = 'queued',
     position    = $2,
     approved_by = $3,
+    ai_context  = NULL,
     updated_at  = $4
 WHERE id = $1 AND status = 'proposed'
 RETURNING id, coach_client_id, position, title, notes, status, visible_from, completed_at, author_id, author_kind, draft_id, approved_by, edited_before_approval, created_at, updated_at, revealed_notified_at, ai_rationale, ai_model, ai_context, ai_requested_by
@@ -241,6 +242,32 @@ func (q *Queries) CreateProposedSession(ctx context.Context, arg CreateProposedS
 		&i.AiRequestedBy,
 	)
 	return i, err
+}
+
+const deleteOpenProposalsByLink = `-- name: DeleteOpenProposalsByLink :many
+DELETE FROM plan_sessions
+WHERE coach_client_id = $1 AND status = 'proposed'
+RETURNING id
+`
+
+func (q *Queries) DeleteOpenProposalsByLink(ctx context.Context, coachClientID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteOpenProposalsByLink, coachClientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deletePlanExercisesBySession = `-- name: DeletePlanExercisesBySession :exec

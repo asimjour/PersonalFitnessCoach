@@ -113,8 +113,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		AdminEmails:                 splitCSV(get("SPOTTER_ADMIN_EMAILS", "")),
 		GeminiEnabled:               geminiEnabled,
 		GeminiProject:               geminiProject,
-		GeminiModel:                 get("GEMINI_MODEL", "gemini-2.5-flash"),
-		GeminiLocation:              get("GEMINI_LOCATION", "global"),
+		GeminiModel:                 get("GEMINI_MODEL", "gemini-3.8-flash"),
+		GeminiLocation:              get("GEMINI_LOCATION", "us"),
 		AIMaxOpenProposals:          maxOpenProposals,
 		AIMaxDailyProposalsPerCoach: maxDailyProposals,
 	}

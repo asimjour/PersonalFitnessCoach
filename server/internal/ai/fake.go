@@ -14,7 +14,7 @@ type FakeProposer struct {
 
 // NewFakeProposer constructs the default deterministic fake proposer.
 func NewFakeProposer() *FakeProposer {
-	return &FakeProposer{Model: "fake-gemini-2.5-flash"}
+	return &FakeProposer{Model: "fake-gemini-3.8-flash"}
 }
 
 // ModelName returns the fake model identifier.
@@ -22,7 +22,7 @@ func (f *FakeProposer) ModelName() string {
 	if f.Model != "" {
 		return f.Model
 	}
-	return "fake-gemini-2.5-flash"
+	return "fake-gemini-3.8-flash"
 }
 
 // Propose deterministically picks 5 valid exercises from input.ExerciseLibrary while avoiding

@@ -527,19 +527,23 @@ SET display_name        = COALESCE($3, display_name),
     display_name_custom = CASE WHEN $3 IS NOT NULL THEN true ELSE display_name_custom END,
     unit_pref           = COALESCE($4, unit_pref),
     timezone            = COALESCE($5, timezone),
-    ai_planning_consent = COALESCE($6, ai_planning_consent),
+    ai_planning_consent = CASE
+      WHEN $6::boolean THEN $7
+      ELSE ai_planning_consent
+    END,
     updated_at          = $2
 WHERE id = $1
 RETURNING id, kind, role, display_name, display_name_custom, email, photo_url, firebase_uid, unit_pref, timezone, last_active_at, created_at, updated_at, last_briefing_date, photo_image_id, photo_custom, ai_planning_consent
 `
 
 type UpdateActorMeParams struct {
-	ID                pgtype.UUID
-	UpdatedAt         pgtype.Timestamptz
-	DisplayName       pgtype.Text
-	UnitPref          NullUnitPref
-	Timezone          pgtype.Text
-	AiPlanningConsent pgtype.Bool
+	ID                   pgtype.UUID
+	UpdatedAt            pgtype.Timestamptz
+	DisplayName          pgtype.Text
+	UnitPref             NullUnitPref
+	Timezone             pgtype.Text
+	SetAiPlanningConsent bool
+	AiPlanningConsent    pgtype.Bool
 }
 
 func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (Actor, error) {
@@ -549,6 +553,7 @@ func (q *Queries) UpdateActorMe(ctx context.Context, arg UpdateActorMeParams) (A
 		arg.DisplayName,
 		arg.UnitPref,
 		arg.Timezone,
+		arg.SetAiPlanningConsent,
 		arg.AiPlanningConsent,
 	)
 	var i Actor

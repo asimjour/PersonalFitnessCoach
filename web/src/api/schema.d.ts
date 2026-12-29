@@ -2181,7 +2181,7 @@ export interface operations {
                     /** @enum {string} */
                     unit_pref?: "kg" | "lb";
                     timezone?: string;
-                    ai_planning_consent?: boolean;
+                    ai_planning_consent?: boolean | null;
                 };
             };
         };

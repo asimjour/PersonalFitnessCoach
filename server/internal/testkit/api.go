@@ -76,6 +76,7 @@ type APIOptions struct {
 	Proposer                    ai.Proposer
 	AIMaxOpenProposals          int
 	AIMaxDailyProposalsPerCoach int
+	TimeoutFunc                 httpapi.TimeoutFunc
 }
 
 // NewAPI constructs an isolated API test harness with a migrated Postgres DB,
@@ -128,6 +129,7 @@ func NewAPIWithOptions(t *testing.T, opts APIOptions) *API {
 		Proposer:                    opts.Proposer,
 		AIMaxOpenProposals:          opts.AIMaxOpenProposals,
 		AIMaxDailyProposalsPerCoach: opts.AIMaxDailyProposalsPerCoach,
+		TimeoutFunc:                 opts.TimeoutFunc,
 	})
 	api := NewAPIWithHandler(t, pool, fakeClk, handler)
 	localStore.SetBaseURL(api.Server.URL)

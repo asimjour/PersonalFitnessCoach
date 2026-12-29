@@ -56,6 +56,7 @@ type Dependencies struct {
 	Proposer                    ai.Proposer
 	AIMaxOpenProposals          int
 	AIMaxDailyProposalsPerCoach int
+	TimeoutFunc                 TimeoutFunc
 }
 
 // NewRouter constructs the Chi HTTP router with middleware and S0/S1 routes.
@@ -86,7 +87,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(requestIDHeader)
 	r.Use(requestLogger(logger, clk))
 	r.Use(recoverJSON(logger))
-	r.Use(routeAwareTimeout(30*time.Second, 55*time.Second))
+	r.Use(RouteAwareTimeout(30*time.Second, 55*time.Second, deps.TimeoutFunc))
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
@@ -123,6 +124,7 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	actorsSvc := actors.NewService(deps.Pool, clk, deps.ControllableClock)
 	actorsSvc.SetStore(store)
+	actorsSvc.SetDispatcher(dispatcher)
 	matchingSvc := matching.NewService(deps.Pool, clk, publicURL, dispatcher)
 	matchingSvc.SetStore(store)
 	exercisesSvc := exercises.NewService(deps.Pool, clk)

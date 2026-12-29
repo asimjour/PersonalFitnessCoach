@@ -9,19 +9,43 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// routeAwareTimeout gives AI proposal generation/regeneration routes a longer server timeout
-// (55s, fitting safely inside Firebase Hosting's 60s rewrite limit) while keeping all other
-// routes at the default 30s timeout (R-AI2).
-func routeAwareTimeout(defaultTimeout, aiTimeout time.Duration) func(http.Handler) http.Handler {
+// TimeoutFunc derives a timeout context from parent (defaults to context.WithTimeout in production;
+// injectable in tests for deterministic virtual-clock timeout testing).
+type TimeoutFunc func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc)
+
+// IsAIProposalTimeoutRoute matches ONLY the two exact AI proposal routes that need the 55-second
+// server timeout (fitting inside Firebase Hosting's 60-second rewrite limit, R-AI2):
+//   - POST /v1/links/{link_id}/session-proposals
+//   - POST /v1/sessions/{id}/regenerate
+//
+// Matching exact path structure prevents any future route ending in /regenerate or /session-proposals
+// from inheriting the longer timeout by accident.
+func IsAIProposalTimeoutRoute(method, path string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	trimmed := strings.TrimPrefix(path, "/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 4 || parts[0] != "v1" || parts[2] == "" {
+		return false
+	}
+	return (parts[1] == "links" && parts[3] == "session-proposals") ||
+		(parts[1] == "sessions" && parts[3] == "regenerate")
+}
+
+// RouteAwareTimeout gives the two exact AI proposal routes a 55-second server timeout while
+// keeping all other routes at the default 30-second timeout (R-AI2).
+func RouteAwareTimeout(defaultTimeout, aiTimeout time.Duration, timeoutFn TimeoutFunc) func(http.Handler) http.Handler {
+	if timeoutFn == nil {
+		timeoutFn = context.WithTimeout
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			d := defaultTimeout
-			if r.Method == http.MethodPost &&
-				(strings.HasSuffix(r.URL.Path, "/session-proposals") ||
-					strings.HasSuffix(r.URL.Path, "/regenerate")) {
+			if IsAIProposalTimeoutRoute(r.Method, r.URL.Path) {
 				d = aiTimeout
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), d)
+			ctx, cancel := timeoutFn(r.Context(), d)
 			defer cancel()
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

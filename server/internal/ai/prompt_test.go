@@ -186,9 +186,20 @@ func TestGenerateWithRetry_ValidationRetryFailureAndSafeLogging(t *testing.T) {
 		t.Fatalf("expected exactly 2 attempts on double failure, got %d", alwaysBad.calls)
 	}
 
-	// 3. Schema sanity check.
+	// 3. Schema & Gemini 3.8 Flash defaults sanity check (D-W11-3).
+	if ai.DefaultModel != "gemini-3.8-flash" {
+		t.Fatalf("expected DefaultModel gemini-3.8-flash, got %q", ai.DefaultModel)
+	}
+	if ai.DefaultLocation != "us" {
+		t.Fatalf("expected DefaultLocation us, got %q", ai.DefaultLocation)
+	}
 	schema := ai.ResponseJSONSchema()
 	if schema["type"] != "object" {
 		t.Fatalf("unexpected root schema type: %v", schema["type"])
+	}
+	props := schema["properties"].(map[string]any)
+	exSchema := props["exercises"].(map[string]any)
+	if exSchema["minItems"] != 5 || exSchema["maxItems"] != 8 {
+		t.Fatalf("expected exercises minItems=5 maxItems=8, got min=%v max=%v", exSchema["minItems"], exSchema["maxItems"])
 	}
 }

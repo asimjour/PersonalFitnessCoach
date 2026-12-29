@@ -124,7 +124,7 @@ paths:
                 timezone:
                   type: string
                 ai_planning_consent:
-                  type: boolean
+                  type: ["boolean", "null"]
       responses:
         "200":
           description: Updated actor details

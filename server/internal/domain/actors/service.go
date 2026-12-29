@@ -16,16 +16,18 @@ import (
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/clock"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/db"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/events"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/domain/images"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/storage"
 )
 
-// Service implements actor, device, and admin business rules (R-A4, R-R1 to R-R4, R-IM4).
+// Service implements actor, device, and admin business rules (R-A4, R-R1 to R-R4, R-IM4, R-AI10).
 type Service struct {
 	pool         *pgxpool.Pool
 	clock        clock.Clock
 	controllable *clock.Controllable
 	store        storage.Store
+	dispatcher   *events.Dispatcher
 }
 
 // NewService creates an actors domain service. controllable may be nil when disabled.
@@ -40,6 +42,11 @@ func NewService(pool *pgxpool.Pool, clk clock.Clock, controllable *clock.Control
 // SetStore attaches object storage so custom actor photos resolve to signed GET URLs (R-IM4).
 func (s *Service) SetStore(store storage.Store) {
 	s.store = store
+}
+
+// SetDispatcher attaches the event dispatcher so consent withdrawal notifies subscribers (R-AI10).
+func (s *Service) SetDispatcher(d *events.Dispatcher) {
+	s.dispatcher = d
 }
 
 // ActorView is the public representation of an actor.
@@ -102,10 +109,11 @@ type CreatedAgent struct {
 
 // PatchMeInput holds optional fields editable by a human actor on PATCH /v1/me.
 type PatchMeInput struct {
-	DisplayName       *string
-	UnitPref          *string
-	Timezone          *string
-	AIPlanningConsent *bool
+	DisplayName          *string
+	UnitPref             *string
+	Timezone             *string
+	AIPlanningConsent    *bool
+	SetAIPlanningConsent bool
 }
 
 // CreateAgentInput holds parameters for POST /v1/admin/agents.
@@ -272,13 +280,58 @@ func (s *Service) PatchMe(ctx context.Context, caller db.Actor, in PatchMeInput)
 		params.Timezone = pgtype.Text{String: tz, Valid: true}
 	}
 
-	if in.AIPlanningConsent != nil {
+	setConsent := in.SetAIPlanningConsent || in.AIPlanningConsent != nil
+	if setConsent {
+		params.SetAiPlanningConsent = true
 		params.AiPlanningConsent = db.NullableBool(in.AIPlanningConsent)
 	}
+	consentWithdrawn := setConsent && (in.AIPlanningConsent == nil || !*in.AIPlanningConsent)
 
-	updated, err := db.New(s.pool).UpdateActorMe(ctx, params)
+	var updated db.Actor
+	var emitted []db.InsertEventRow
+
+	err := db.InTx(ctx, s.pool, func(q *db.Queries) error {
+		var txErr error
+		updated, txErr = q.UpdateActorMe(ctx, params)
+		if txErr != nil {
+			return fmt.Errorf("update actor: %w", txErr)
+		}
+
+		// R-AI10: withdrawing consent (setting ai_planning_consent to false or null) deletes open proposals
+		// (including ai_context) on the member's active link in the same transaction and emits proposal.discarded.
+		if consentWithdrawn {
+			link, linkErr := q.GetActiveLinkByClient(ctx, caller.ID)
+			if linkErr != nil && !errors.Is(linkErr, pgx.ErrNoRows) {
+				return fmt.Errorf("load active link on consent withdrawal: %w", linkErr)
+			}
+			if linkErr == nil {
+				deletedIDs, delErr := q.DeleteOpenProposalsByLink(ctx, link.ID)
+				if delErr != nil {
+					return fmt.Errorf("delete open proposals on consent withdrawal: %w", delErr)
+				}
+				for _, propID := range deletedIDs {
+					ev, evErr := events.Append(ctx, q, s.clock, events.NewEvent{
+						Type:        events.TypeProposalDiscarded,
+						LinkID:      link.ID,
+						ActorID:     caller.ID,
+						SubjectType: "session",
+						SubjectID:   propID,
+						Payload:     map[string]any{"reason": "consent_withdrawn"},
+					})
+					if evErr != nil {
+						return evErr
+					}
+					emitted = append(emitted, ev)
+				}
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return MeView{}, fmt.Errorf("update actor: %w", err)
+		return MeView{}, err
+	}
+	if s.dispatcher != nil && len(emitted) > 0 {
+		s.dispatcher.Dispatch(ctx, emitted)
 	}
 	return s.GetMe(ctx, updated)
 }

@@ -191,9 +191,15 @@ UPDATE plan_sessions
 SET status      = 'queued',
     position    = $2,
     approved_by = $3,
+    ai_context  = NULL,
     updated_at  = $4
 WHERE id = $1 AND status = 'proposed'
 RETURNING *;
+
+-- name: DeleteOpenProposalsByLink :many
+DELETE FROM plan_sessions
+WHERE coach_client_id = $1 AND status = 'proposed'
+RETURNING id;
 
 -- name: CountOpenProposalsByLink :one
 SELECT COUNT(*)::int4
