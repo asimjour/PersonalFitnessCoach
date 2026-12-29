@@ -241,6 +241,10 @@ Build in this order, after the server milestones each one depends on (table belo
 
 **Done when**
 - API & domain tests for every `R-AI1`–`R-AI12` rule, including: members get 404 on proposals and never see `proposal.*` events or any `ai_instructions`; queue invariants and tick are untouched by proposals; consent enforced (`409`); open-proposal (`409`) and daily rate (`429`) limits enforced; invalid model output retried once then `502 ai_failed`; `ai_context` contains no names/emails/IDs of people; cursor/feed parity test extended for `proposal.%`.
+- Default model is `gemini-3.8-flash` on `us` multi-region without deprecated `Temperature` (using `ThinkingLevel: LOW` + `ResponseJsonSchema`).
+- Withdrawing consent (`false` or `null`) or ending a coaching link deletes all open proposals (including `ai_context`) in the same transaction and emits `proposal.discarded` for each.
+- `AcceptProposedSession` sets `ai_context = NULL` while preserving `ai_model`, `ai_rationale`, and `ai_requested_by` (only open proposals retain `ai_context`).
+- Exact-path `routeAwareTimeout` gives 55 s only to `POST /v1/links/{id}/session-proposals` and `POST /v1/sessions/{id}/regenerate`, verified with a zero-sleep virtual-timer test showing a 35 s proposal call succeeds while an ordinary route (and non-matching `/regenerate` paths) time out at 30 s.
 
 ---
 

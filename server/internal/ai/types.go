@@ -5,12 +5,13 @@ import (
 	"time"
 )
 
-// Default settings verified against Vertex AI docs (docs/decisions/web-build-log.md D-W11-1).
+// Default settings verified against Vertex AI Gemini 3.8 Flash docs (docs/decisions/web-build-log.md D-W11-3).
+// Legacy sampling parameters (temperature, top_p, top_k) are deprecated/ignored on Gemini 3.8 and omitted;
+// gemini-3.8-flash is served on multi-region "us" (not "us-central1"), keeping ML processing in the US.
 const (
-	DefaultModel       = "gemini-2.5-flash"
-	DefaultLocation    = "global"
-	PerAttemptTimeout  = 40 * time.Second
-	DefaultTemperature = float32(0.3)
+	DefaultModel      = "gemini-3.8-flash"
+	DefaultLocation   = "us"
+	PerAttemptTimeout = 40 * time.Second
 )
 
 // SpotterAIActorID is the deterministic UUID of the platform "Spotter AI" agent actor seeded by migration 00014 (R-AI7).

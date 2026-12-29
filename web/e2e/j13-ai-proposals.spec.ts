@@ -161,10 +161,12 @@ test("J-13 & J-13b & J-13c AI session proposals: consent gating, instructions, p
     await pollNow(memberPage);
     await expect(memberPage.getByText("Edited AI Upper Focus")).toHaveCount(0);
 
-    // 5. Add proposal to queue -> member now sees it with exact R-P3 provenance label!
+    // 5. Add proposal to queue -> member now sees it with exact R-P3 provenance label,
+    // and accepted session no longer shows "View what was sent" (R-AI7).
     await coachPage.getByRole("button", { name: "Add to queue: Edited AI Upper Focus" }).click();
     await expect(coachPage.getByRole("heading", { name: "Proposals (0)" })).toBeVisible();
     await expect(coachPage.getByRole("heading", { name: "Session queue (1)" })).toBeVisible();
+    await expect(coachPage.getByText("View what was sent")).toHaveCount(0);
 
     await pollNow(memberPage);
     await expect(memberPage.getByText("Edited AI Upper Focus")).toBeVisible();

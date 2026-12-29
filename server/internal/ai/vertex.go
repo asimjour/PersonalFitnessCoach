@@ -53,9 +53,11 @@ func (v *VertexProposer) ModelName() string {
 // Propose sends the delimited prompt to Vertex AI with structured JSON Schema output (R-AI2, R-AI5, R-AI6).
 func (v *VertexProposer) Propose(ctx context.Context, input Context, validationErrors []string) (RawResult, error) {
 	promptText := BuildUserPrompt(input, validationErrors)
+	// Gemini 3.8 Flash deprecates/ignores temperature, top_p, and top_k (D-W11-3).
+	// Use ThinkingLevel=LOW (MINIMAL is rejected) plus ResponseJsonSchema for disciplined, fast output.
 	cfg := &genai.GenerateContentConfig{
 		SystemInstruction:  genai.NewContentFromText(SystemPrompt, genai.RoleUser),
-		Temperature:        genai.Ptr(DefaultTemperature),
+		ThinkingConfig:     &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow},
 		ResponseMIMEType:   "application/json",
 		ResponseJsonSchema: ResponseJSONSchema(),
 	}

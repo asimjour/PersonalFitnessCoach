@@ -61,8 +61,8 @@ Domain packages never import `httpapi` or `net/http`.
 | `SPOTTER_ADMIN_EMAILS` | comma-separated human emails granted `admin` role on sign-in (R-R5) | empty (`make run` defaults to `admin@example.com`) |
 | `GEMINI_ENABLED` | `1` enables real Vertex AI calls via `google.golang.org/genai`; `0` uses deterministic `FakeProposer` | `0` |
 | `GEMINI_PROJECT` | GCP project ID passed to `genai.BackendVertexAI` (falls back to `FIREBASE_PROJECT_ID` / `GOOGLE_CLOUD_PROJECT`) | `FIREBASE_PROJECT_ID` |
-| `GEMINI_MODEL` | Vertex AI Gemini model ID for session proposals | `gemini-2.5-flash` |
-| `GEMINI_LOCATION` | Vertex AI endpoint location | `global` |
+| `GEMINI_MODEL` | Vertex AI Gemini model ID for session proposals | `gemini-3.8-flash` |
+| `GEMINI_LOCATION` | Vertex AI endpoint location (`us` multi-region so ML processing stays in the US) | `us` |
 | `AI_MAX_OPEN_PROPOSALS` | max open (`status = 'proposed'`) proposals per coaching link (R-AI8) | `3` |
 | `AI_MAX_DAILY_PROPOSALS_PER_COACH` | max proposal/regenerate calls per coach per UTC day (R-AI8) | `50` |
 

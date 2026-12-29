@@ -3,17 +3,21 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/ai"
+	"github.com/asimjour/PersonalFitnessCoach/server/internal/httpapi"
 	"github.com/asimjour/PersonalFitnessCoach/server/internal/testkit"
 )
 
@@ -695,5 +699,410 @@ func TestW11_InvalidOutputRetryOnceThen502_R_AI6(t *testing.T) {
 	}
 	if alwaysBad.calls != 2 {
 		t.Fatalf("R-AI6 expected exactly 2 attempts (1 initial + 1 retry), got %d", alwaysBad.calls)
+	}
+}
+
+// TestW11_ConsentWithdrawalAndLinkEndDiscardOpenProposals_R_AI10 verifies that withdrawing
+// ai_planning_consent (to false or null) OR ending a coaching link deletes all open proposals
+// (including their ai_context) in the same transaction and emits proposal.discarded for each.
+func TestW11_ConsentWithdrawalAndLinkEndDiscardOpenProposals_R_AI10(t *testing.T) {
+	// Not t.Parallel(): asserts on pg_snapshot_xmin-gated GET /v1/events (EV-4).
+
+	api := testkit.NewAPI(t)
+	sara := api.HumanCoach("sara-cleanup")
+	omid := api.HumanCoach("omid-cleanup")
+	amir := api.ClientActor("amir-cleanup")
+
+	var link1 struct {
+		ID string `json:"id"`
+	}
+	if r := api.DoAs(amir, http.MethodPost, "/v1/me/coach", map[string]any{"coach_id": sara.ID}); r.StatusCode != http.StatusOK {
+		t.Fatalf("link amir->sara: %d (%s)", r.StatusCode, string(r.Body))
+	} else {
+		r.DecodeJSON(t, &link1)
+	}
+	if r := api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": true}); r.StatusCode != http.StatusOK {
+		t.Fatalf("grant consent: %d (%s)", r.StatusCode, string(r.Body))
+	}
+
+	createProposal := func(coach testkit.TestActor, linkID string) string {
+		t.Helper()
+		r := api.DoAs(coach, http.MethodPost, "/v1/links/"+linkID+"/session-proposals", map[string]any{"note": "test"})
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("create proposal: %d (%s)", r.StatusCode, string(r.Body))
+		}
+		var out struct {
+			ID string `json:"id"`
+		}
+		r.DecodeJSON(t, &out)
+		return out.ID
+	}
+
+	countOpenInDB := func(linkID string) int {
+		t.Helper()
+		var n int
+		if err := api.Pool.QueryRow(context.Background(),
+			`SELECT COUNT(*) FROM plan_sessions WHERE coach_client_id = $1 AND status = 'proposed'`, linkID,
+		).Scan(&n); err != nil {
+			t.Fatalf("count open proposals in db: %v", err)
+		}
+		return n
+	}
+
+	// Path A: member sets ai_planning_consent = false -> deletes both open proposals and emits proposal.discarded for each.
+	p1 := createProposal(sara, link1.ID)
+	p2 := createProposal(sara, link1.ID)
+	if countOpenInDB(link1.ID) != 2 {
+		t.Fatalf("expected 2 open proposals before consent withdrawal")
+	}
+
+	saraCursor := api.Events(sara, "").NextCursor
+	if r := api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": false}); r.StatusCode != http.StatusOK {
+		t.Fatalf("withdraw consent false: %d (%s)", r.StatusCode, string(r.Body))
+	}
+	if got := countOpenInDB(link1.ID); got != 0 {
+		t.Fatalf("R-AI10: expected 0 open proposals after consent=false, got %d", got)
+	}
+	feedA := api.Events(sara, saraCursor)
+	discardedA := map[string]bool{}
+	for _, ev := range feedA.Events {
+		if ev.Type == "proposal.discarded" && ev.Subject.ID != nil {
+			discardedA[*ev.Subject.ID] = true
+		}
+	}
+	if !discardedA[p1] || !discardedA[p2] {
+		t.Fatalf("R-AI10: expected proposal.discarded for %s and %s on consent=false, got %+v", p1, p2, discardedA)
+	}
+
+	// Path B: member sets ai_planning_consent = null -> deletes open proposal and emits proposal.discarded.
+	if r := api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": true}); r.StatusCode != http.StatusOK {
+		t.Fatalf("re-grant consent: %d (%s)", r.StatusCode, string(r.Body))
+	}
+	p3 := createProposal(sara, link1.ID)
+	saraCursor = api.Events(sara, "").NextCursor
+	if r := api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": nil}); r.StatusCode != http.StatusOK {
+		t.Fatalf("withdraw consent null: %d (%s)", r.StatusCode, string(r.Body))
+	}
+	if got := countOpenInDB(link1.ID); got != 0 {
+		t.Fatalf("R-AI10: expected 0 open proposals after consent=null, got %d", got)
+	}
+	feedB := api.Events(sara, saraCursor)
+	foundP3 := false
+	for _, ev := range feedB.Events {
+		if ev.Type == "proposal.discarded" && ev.Subject.ID != nil && *ev.Subject.ID == p3 {
+			foundP3 = true
+		}
+	}
+	if !foundP3 {
+		t.Fatalf("R-AI10: expected proposal.discarded for %s on consent=null", p3)
+	}
+
+	// Path C1: member switches coach via POST /v1/me/coach -> ended link's open proposals deleted + proposal.discarded emitted.
+	if r := api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": true}); r.StatusCode != http.StatusOK {
+		t.Fatalf("re-grant consent for link switch: %d (%s)", r.StatusCode, string(r.Body))
+	}
+	p4 := createProposal(sara, link1.ID)
+	p5 := createProposal(sara, link1.ID)
+	saraCursor = api.Events(sara, "").NextCursor
+
+	var link2 struct {
+		ID string `json:"id"`
+	}
+	if r := api.DoAs(amir, http.MethodPost, "/v1/me/coach", map[string]any{"coach_id": omid.ID}); r.StatusCode != http.StatusOK {
+		t.Fatalf("switch amir->omid: %d (%s)", r.StatusCode, string(r.Body))
+	} else {
+		r.DecodeJSON(t, &link2)
+	}
+	if got := countOpenInDB(link1.ID); got != 0 {
+		t.Fatalf("R-AI10: expected 0 open proposals on ended link1 after coach switch, got %d", got)
+	}
+	feedC1 := api.Events(sara, saraCursor)
+	discardedC1 := map[string]bool{}
+	for _, ev := range feedC1.Events {
+		if ev.Type == "proposal.discarded" && ev.Subject.ID != nil {
+			discardedC1[*ev.Subject.ID] = true
+		}
+	}
+	if !discardedC1[p4] || !discardedC1[p5] {
+		t.Fatalf("R-AI10: expected proposal.discarded for %s and %s on link end, got %+v", p4, p5, discardedC1)
+	}
+
+	// Path C2: member switches coach via invitation acceptance -> Omid's ended link's open proposal deleted + proposal.discarded emitted.
+	p6 := createProposal(omid, link2.ID)
+	omidCursor := api.Events(omid, "").NextCursor
+	var inv struct {
+		Token string `json:"token"`
+	}
+	if r := api.DoAs(sara, http.MethodPost, "/v1/invitations", nil); r.StatusCode != http.StatusCreated {
+		t.Fatalf("sara create invite: %d (%s)", r.StatusCode, string(r.Body))
+	} else {
+		r.DecodeJSON(t, &inv)
+	}
+	if r := api.DoAs(amir, http.MethodPost, "/v1/invitations/"+inv.Token+"/accept", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("amir accept invite: %d (%s)", r.StatusCode, string(r.Body))
+	}
+	if got := countOpenInDB(link2.ID); got != 0 {
+		t.Fatalf("R-AI10: expected 0 open proposals on ended link2 after invitation switch, got %d", got)
+	}
+	feedC2 := api.Events(omid, omidCursor)
+	foundP6 := false
+	for _, ev := range feedC2.Events {
+		if ev.Type == "proposal.discarded" && ev.Subject.ID != nil && *ev.Subject.ID == p6 {
+			foundP6 = true
+		}
+	}
+	if !foundP6 {
+		t.Fatalf("R-AI10: expected proposal.discarded for %s on invitation coach switch", p6)
+	}
+}
+
+// TestW11_AcceptClearsAIContextKeepsMetadata_R_AI7 verifies AcceptProposedSession sets
+// ai_context = NULL while preserving ai_model, ai_rationale, and ai_requested_by.
+func TestW11_AcceptClearsAIContextKeepsMetadata_R_AI7(t *testing.T) {
+	t.Parallel()
+
+	api := testkit.NewAPI(t)
+	sara := api.HumanCoach("sara-ctx")
+	amir := api.ClientActor("amir-ctx")
+
+	var link struct {
+		ID string `json:"id"`
+	}
+	api.DoAs(amir, http.MethodPost, "/v1/me/coach", map[string]any{"coach_id": sara.ID}).DecodeJSON(t, &link)
+	api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": true})
+
+	propResp := api.DoAs(sara, http.MethodPost, "/v1/links/"+link.ID+"/session-proposals", map[string]any{"note": "Upper"})
+	if propResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create proposal: %d (%s)", propResp.StatusCode, string(propResp.Body))
+	}
+	var prop struct {
+		ID            string          `json:"id"`
+		AIModel       string          `json:"ai_model"`
+		AIRationale   string          `json:"ai_rationale"`
+		AIContext     json.RawMessage `json:"ai_context"`
+		AIRequestedBy *string         `json:"ai_requested_by"`
+	}
+	propResp.DecodeJSON(t, &prop)
+	if len(prop.AIContext) == 0 || prop.AIModel == "" || prop.AIRationale == "" || prop.AIRequestedBy == nil {
+		t.Fatalf("expected all AI fields populated on open proposal, got %+v", prop)
+	}
+
+	accResp := api.DoAs(sara, http.MethodPost, "/v1/sessions/"+prop.ID+"/accept", map[string]any{})
+	if accResp.StatusCode != http.StatusOK {
+		t.Fatalf("accept proposal: %d (%s)", accResp.StatusCode, string(accResp.Body))
+	}
+	var accepted struct {
+		Status        string          `json:"status"`
+		AIModel       string          `json:"ai_model"`
+		AIRationale   string          `json:"ai_rationale"`
+		AIContext     json.RawMessage `json:"ai_context"`
+		AIRequestedBy *string         `json:"ai_requested_by"`
+	}
+	accResp.DecodeJSON(t, &accepted)
+	if accepted.Status != "queued" {
+		t.Fatalf("expected status queued, got %q", accepted.Status)
+	}
+	if len(accepted.AIContext) != 0 {
+		t.Fatalf("R-AI7: expected ai_context cleared on accept, got %s", string(accepted.AIContext))
+	}
+	if accepted.AIModel != prop.AIModel || accepted.AIRationale != prop.AIRationale || accepted.AIRequestedBy == nil || *accepted.AIRequestedBy != sara.ID {
+		t.Fatalf("R-AI7: expected ai_model/ai_rationale/ai_requested_by preserved after accept, got %+v", accepted)
+	}
+
+	// Verify DB column ai_context IS NULL.
+	var ctxIsNull bool
+	var dbModel, dbRationale string
+	if err := api.Pool.QueryRow(context.Background(),
+		`SELECT ai_context IS NULL, ai_model, ai_rationale FROM plan_sessions WHERE id = $1`, prop.ID,
+	).Scan(&ctxIsNull, &dbModel, &dbRationale); err != nil {
+		t.Fatalf("query plan_sessions: %v", err)
+	}
+	if !ctxIsNull || dbModel != prop.AIModel || dbRationale != prop.AIRationale {
+		t.Fatalf("R-AI7 DB check failed: ai_context_is_null=%v model=%q rationale=%q", ctxIsNull, dbModel, dbRationale)
+	}
+}
+
+type virtualTimerEntry struct {
+	deadline time.Duration
+	cancel   context.CancelCauseFunc
+	done     bool
+}
+
+type virtualTimeoutClock struct {
+	mu       sync.Mutex
+	now      time.Duration
+	entries  []*virtualTimerEntry
+	recorded []time.Duration
+}
+
+func (v *virtualTimeoutClock) WithTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancelCause := context.WithCancelCause(parent)
+	v.mu.Lock()
+	v.recorded = append(v.recorded, d)
+	entry := &virtualTimerEntry{
+		deadline: v.now + d,
+		cancel:   cancelCause,
+	}
+	v.entries = append(v.entries, entry)
+	v.mu.Unlock()
+
+	return ctx, func() {
+		v.mu.Lock()
+		entry.done = true
+		v.mu.Unlock()
+		cancelCause(context.Canceled)
+	}
+}
+
+func (v *virtualTimeoutClock) Advance(delta time.Duration) {
+	v.mu.Lock()
+	v.now += delta
+	now := v.now
+	var toCancel []context.CancelCauseFunc
+	for _, e := range v.entries {
+		if !e.done && e.deadline <= now {
+			e.done = true
+			toCancel = append(toCancel, e.cancel)
+		}
+	}
+	v.mu.Unlock()
+	for _, fn := range toCancel {
+		fn(context.DeadlineExceeded)
+	}
+}
+
+type channelGatedProposer struct {
+	started chan struct{}
+	release chan struct{}
+	ctxErr  chan error
+	inner   ai.Proposer
+}
+
+func (c *channelGatedProposer) ModelName() string { return "channel-gated-test-model" }
+
+func (c *channelGatedProposer) Propose(ctx context.Context, input ai.Context, valErrs []string) (ai.RawResult, error) {
+	select {
+	case c.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-c.release:
+		c.ctxErr <- ctx.Err()
+		return c.inner.Propose(ctx, input, valErrs)
+	case <-ctx.Done():
+		c.ctxErr <- ctx.Err()
+		return ai.RawResult{Model: c.ModelName()}, ctx.Err()
+	}
+}
+
+// TestW11_RouteAwareTimeout_ExactPathsAnd35sProposal_R_AI2 verifies without sleeping that:
+// 1. Only exact paths POST /v1/links/{id}/session-proposals and POST /v1/sessions/{id}/regenerate get 55s.
+// 2. A proposal call waiting 35 virtual seconds succeeds with 201 Created.
+// 3. An ordinary route (and non-matching paths ending in /regenerate) still time out at 30 virtual seconds.
+func TestW11_RouteAwareTimeout_ExactPathsAnd35sProposal_R_AI2(t *testing.T) {
+	t.Parallel()
+
+	// 1. Exact path matching unit checks (no accidental suffix matching).
+	pathCases := []struct {
+		method string
+		path   string
+		want   bool
+	}{
+		{http.MethodPost, "/v1/links/abc-123/session-proposals", true},
+		{http.MethodPost, "/v1/sessions/xyz-456/regenerate", true},
+		{http.MethodGet, "/v1/links/abc-123/session-proposals", false},
+		{http.MethodGet, "/v1/sessions/xyz-456/regenerate", false},
+		{http.MethodPost, "/v1/other/xyz-456/regenerate", false},
+		{http.MethodPost, "/v1/admin/keys/xyz/regenerate", false},
+		{http.MethodPost, "/v1/links/abc-123/extra/session-proposals", false},
+		{http.MethodPost, "/v1/sessions//regenerate", false},
+		{http.MethodGet, "/v1/me", false},
+	}
+	for _, tc := range pathCases {
+		if got := httpapi.IsAIProposalTimeoutRoute(tc.method, tc.path); got != tc.want {
+			t.Errorf("IsAIProposalTimeoutRoute(%s, %q) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+
+	// 2. Full API test: POST /v1/links/{id}/session-proposals waits 35 virtual seconds and succeeds (201).
+	vclock := &virtualTimeoutClock{}
+	gated := &channelGatedProposer{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		ctxErr:  make(chan error, 1),
+		inner:   ai.NewFakeProposer(),
+	}
+	api := testkit.NewAPIWithOptions(t, testkit.APIOptions{
+		Proposer:    gated,
+		TimeoutFunc: vclock.WithTimeout,
+	})
+	sara := api.HumanCoach("sara-timeout")
+	amir := api.ClientActor("amir-timeout")
+	var link struct {
+		ID string `json:"id"`
+	}
+	api.DoAs(amir, http.MethodPost, "/v1/me/coach", map[string]any{"coach_id": sara.ID}).DecodeJSON(t, &link)
+	api.DoAs(amir, http.MethodPatch, "/v1/me", map[string]any{"ai_planning_consent": true})
+
+	respCh := make(chan *testkit.Response, 1)
+	go func() {
+		respCh <- api.DoAs(sara, http.MethodPost, "/v1/links/"+link.ID+"/session-proposals", map[string]any{"note": "35s wait"})
+	}()
+
+	<-gated.started
+	// Advance virtual clock by 35 seconds: proposal route has 55s timeout so it must remain alive.
+	vclock.Advance(35 * time.Second)
+	close(gated.release)
+
+	if err := <-gated.ctxErr; err != nil {
+		t.Fatalf("R-AI2: expected proposal context alive after 35s virtual wait, got %v", err)
+	}
+	resp := <-respCh
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("R-AI2: expected 201 after 35s virtual wait, got %d (%s)", resp.StatusCode, string(resp.Body))
+	}
+
+	// 3. Ordinary route & decoy /regenerate suffix still time out at 30 virtual seconds.
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"ordinary GET /v1/me", http.MethodGet, "/v1/me"},
+		{"decoy POST /v1/other/123/regenerate", http.MethodPost, "/v1/other/123/regenerate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vc := &virtualTimeoutClock{}
+			started := make(chan struct{})
+			doneErr := make(chan error, 1)
+
+			mw := httpapi.RouteAwareTimeout(30*time.Second, 55*time.Second, vc.WithTimeout)
+			h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				close(started)
+				<-r.Context().Done()
+				doneErr <- context.Cause(r.Context())
+				w.WriteHeader(http.StatusGatewayTimeout)
+			}))
+
+			go func() {
+				req := httptest.NewRequest(tc.method, tc.path, nil)
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+			}()
+
+			<-started
+			// At 29s still alive; advancing to 35s crosses the 30s deadline and cancels with DeadlineExceeded.
+			vc.Advance(29 * time.Second)
+			select {
+			case err := <-doneErr:
+				t.Fatalf("%s timed out too early at 29s: %v", tc.name, err)
+			default:
+			}
+			vc.Advance(6 * time.Second) // total 35s > 30s
+			err := <-doneErr
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("%s expected context.DeadlineExceeded at 35s, got %v", tc.name, err)
+			}
+		})
 	}
 }

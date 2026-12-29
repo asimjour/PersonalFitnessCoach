@@ -13,6 +13,7 @@ import { MePage } from "../member/MePage";
 import { MemberTodayPage } from "../member/MemberTodayPage";
 import { CoachProfilePage } from "./CoachProfilePage";
 import { CoachProposalsSection } from "./CoachProposalsSection";
+import { CoachQueueTab } from "./CoachQueueTab";
 
 type Session = components["schemas"]["Session"];
 type MeResponse = components["schemas"]["MeResponse"];
@@ -473,5 +474,56 @@ describe("W12 AI session proposals screens", () => {
     await user.click(toggle);
     expect(await screen.findByText("AI-assisted planning allowed.")).toBeInTheDocument();
     expect(toggle.checked).toBe(true);
+  });
+
+  it("hides 'View what was sent' on accepted sessions in CoachQueueTab (R-AI7)", async () => {
+    const acceptedSession = makeProposal({
+      status: "queued",
+      position: 1,
+      visibility: "visible",
+      ai_context: undefined,
+      provenance: {
+        author: {
+          id: "00000000-0000-4000-8000-00000000a101",
+          display_name: "Spotter AI",
+          kind: "agent",
+        },
+        ai_involved: true,
+        approved_by: { id: COACH_ID, display_name: "Sara" },
+        edited_before_approval: false,
+        label: "Drafted by AI, approved by Sara",
+      },
+    });
+
+    server.use(
+      http.get(`${BASE}/v1/clients`, () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.get(`${BASE}/v1/links/${LINK_ID}/ai-instructions`, () =>
+        HttpResponse.json({ text: "", updated_at: null, updated_by: null, updated_by_name: "" }),
+      ),
+      http.get(`${BASE}/v1/links/${LINK_ID}/sessions`, ({ request }) => {
+        const status = new URL(request.url).searchParams.get("status");
+        return HttpResponse.json({
+          items: status === "proposed" ? [] : [acceptedSession],
+        });
+      }),
+    );
+
+    const qc = createAppQueryClient();
+    qc.setDefaultOptions({ queries: { retry: false } });
+    render(
+      <QueryClientProvider client={qc}>
+        <CoachQueueTab
+          linkId={LINK_ID}
+          unit="kg"
+          timezone="UTC"
+          canManageProposals={true}
+          clientConsent={true}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("#1 AI Upper Strength")).toBeInTheDocument();
+    expect(screen.getByText("Drafted by AI, approved by Sara")).toBeInTheDocument();
+    expect(screen.queryByText("View what was sent")).not.toBeInTheDocument();
   });
 });

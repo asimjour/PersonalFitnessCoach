@@ -479,7 +479,7 @@ export function CoachProposalsSection({
                     </form>
                   )}
 
-                  {p.ai_context && (
+                  {p.status === "proposed" && p.ai_context && (
                     <details>
                       <summary style={{ cursor: "pointer", fontSize: "var(--text-sm)" }}>
                         View what was sent

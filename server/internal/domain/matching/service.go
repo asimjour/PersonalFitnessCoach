@@ -372,6 +372,11 @@ func (s *Service) PickOrAutoAssign(ctx context.Context, caller db.Actor, coachID
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
 			endedLinkID = ended.ID
+			discardEvs, txErr := discardOpenProposalsOnLinkEndTx(ctx, q, s.clock, ended.ID, caller.ID)
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, discardEvs...)
 			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 				Type:        events.TypeLinkEnded,
 				LinkID:      ended.ID,
@@ -935,6 +940,11 @@ func (s *Service) AcceptInvitation(ctx context.Context, caller db.Actor, token s
 				return fmt.Errorf("end previous link: %w", txErr)
 			}
 			endedLinkID = ended.ID
+			discardEvs, txErr := discardOpenProposalsOnLinkEndTx(ctx, q, s.clock, ended.ID, caller.ID)
+			if txErr != nil {
+				return txErr
+			}
+			emitted = append(emitted, discardEvs...)
 			ev, txErr := events.Append(ctx, q, s.clock, events.NewEvent{
 				Type:        events.TypeLinkEnded,
 				LinkID:      ended.ID,
@@ -1024,4 +1034,35 @@ func (s *Service) toLinkView(ctx context.Context, link db.CoachClient, coach, cl
 		StartedAt: link.StartedAt.Time.UTC(),
 		EndedAt:   db.TimePtr(link.EndedAt),
 	}
+}
+
+// discardOpenProposalsOnLinkEndTx deletes any open AI proposals (including ai_context) for an ended link
+// inside the link-ending transaction and emits proposal.discarded for each (R-AI10).
+func discardOpenProposalsOnLinkEndTx(
+	ctx context.Context,
+	q *db.Queries,
+	clk clock.Clock,
+	linkID pgtype.UUID,
+	actorID pgtype.UUID,
+) ([]db.InsertEventRow, error) {
+	deletedIDs, err := q.DeleteOpenProposalsByLink(ctx, linkID)
+	if err != nil {
+		return nil, fmt.Errorf("delete open proposals for ended link: %w", err)
+	}
+	emitted := make([]db.InsertEventRow, 0, len(deletedIDs))
+	for _, propID := range deletedIDs {
+		ev, err := events.Append(ctx, q, clk, events.NewEvent{
+			Type:        events.TypeProposalDiscarded,
+			LinkID:      linkID,
+			ActorID:     actorID,
+			SubjectType: "session",
+			SubjectID:   propID,
+			Payload:     map[string]any{"reason": "link_ended"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		emitted = append(emitted, ev)
+	}
+	return emitted, nil
 }
